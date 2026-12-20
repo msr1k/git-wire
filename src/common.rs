@@ -76,6 +76,7 @@ pub fn join_repo_relative(base: &Path, path: &str) -> PathBuf {
 pub mod parse;
 pub mod fetch;
 pub mod sequence;
+pub mod output;
 
 #[cfg(test)]
 mod tests {

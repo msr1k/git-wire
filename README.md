@@ -131,8 +131,17 @@ Check sources depending on the definition of the `.gitwire`.
 
 If there are some differences, this command reports each of them all,
 and returns with exit code 1, otherwise returns with 0.
+Runtime errors return exit code 2.
 
     $ git wire check
+
+For CI, use `--format json` to emit one JSON result (`success`, `difference`,
+or `error`) without progress output. For example:
+
+    $ git wire check --format json
+
+Colored output can be disabled with `--no-color` or by setting `NO_COLOR`.
+These options are available on all commands.
 
 Options for main commands
 ----

@@ -39,7 +39,7 @@ impl Operation for CheckOperation {
 
 
 pub fn check(target: Target, mode: common::sequence::Mode) -> Result<bool, Cause<ErrorType>> {
-    println!("git-wire check started\n");
+    common::output::text(format_args!("git-wire check started\n"));
     let operation = Arc::new(CheckOperation {});
     let result = common::sequence::sequence(
         target,
@@ -50,7 +50,7 @@ pub fn check(target: Target, mode: common::sequence::Mode) -> Result<bool, Cause
 }
 
 fn compare_with_temp(prefix: &str, parsed: &Parsed, root: &str, temp: &Path) -> Result<bool, Cause<ErrorType>> {
-    println!("  - {prefix}compare `src` and `dst`");
+    common::output::text(format_args!("  - {prefix}compare `src` and `dst`"));
 
     let temp_root = temp;
     let temp = common::join_repo_relative(temp, parsed.src.as_str());
@@ -59,11 +59,11 @@ fn compare_with_temp(prefix: &str, parsed: &Parsed, root: &str, temp: &Path) -> 
     use colored::*;
 
     if !temp.is_dir() {
-        println!("{}", format!("    {prefix}! source path {:?} is not a directory", temp).red());
+        common::output::text(format_args!("{}", format!("    {prefix}! source path {:?} is not a directory", temp).red()));
         return Ok(false);
     }
     if !root.is_dir() {
-        println!("{}", format!("    {prefix}! destination path {:?} is not a directory", root).red());
+        common::output::text(format_args!("{}", format!("    {prefix}! destination path {:?} is not a directory", root).red()));
         return Ok(false);
     }
 
@@ -81,19 +81,19 @@ fn compare_with_temp(prefix: &str, parsed: &Parsed, root: &str, temp: &Path) -> 
             let file = file.to_str()
                 .ok_or_else(|| cause!(CheckDifferenceStringReplaceError))?;
             let file = file.replace(temp_root, "");
-            println!("{}", format!("    {prefix}! file {:?} does not exist", file).red());
+            common::output::text(format_args!("{}", format!("    {prefix}! file {:?} does not exist", file).red()));
         }
         result = false;
     }
     if fc2.new_files.len() > 0 {
         for file in fc2.new_files {
-            println!("{}", format!("    {prefix}! file {:?} does not exist on original", file).red());
+            common::output::text(format_args!("{}", format!("    {prefix}! file {:?} does not exist on original", file).red()));
         }
         result = false;
     }
     if fc2.changed_files.len() > 0 {
         for file in fc2.changed_files {
-            println!("{}", format!("    {prefix}! file {:?} is not identical to original", file).red());
+            common::output::text(format_args!("{}", format!("    {prefix}! file {:?} is not identical to original", file).red()));
         }
         result = false;
     }

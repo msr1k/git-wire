@@ -28,9 +28,9 @@ Planned features and improvements starting from the `v1.8.0` baseline.
   - Add `--mtd` to `direct-sync` and `direct-check` to match `.gitwire` capabilities (`src/main.rs`).
   - Scope `--name`, `--target`, and `--local` to `sync`/`check` subcommands instead of declaring them `global = true` and silently ignoring them on `direct-*`.
 
-- [ ] **CI-friendly output and exit codes**
-  - Add machine-readable output (e.g., `--format json`) and color control (`--no-color` / `NO_COLOR` support).
-  - Distinguish diff detected (`Ok(false)`) from runtime errors (`Err(_)`) using separate exit codes (`src/main.rs` currently exits with `1` for both).
+- [x] **CI-friendly output and exit codes**
+  - Add machine-readable output (`--format json`) and color control (`--no-color` / `NO_COLOR` support).
+  - Distinguish diff detected (`Ok(false)`, exit code 1) from runtime errors (`Err(_)`, exit code 2); successful runs exit with 0.
 
 ## Bug Fixes & Code Improvements (v1.8.0 baseline)
 

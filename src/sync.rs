@@ -39,7 +39,7 @@ impl Operation for SyncOperation {
 
 
 pub fn sync(target: Target, mode: common::sequence::Mode) -> Result<bool, Cause<ErrorType>> {
-    println!("git-wire sync started\n");
+    common::output::text(format_args!("git-wire sync started\n"));
     let operation = Arc::new(SyncOperation {});
     common::sequence::sequence(
         target,
@@ -55,7 +55,7 @@ fn move_from_temp(
     root: &str,
     temp: &Path,
 ) -> Result<(), Cause<ErrorType>> {
-    println!("  - {prefix}copy from `src` to `dst`");
+    common::output::text(format_args!("  - {prefix}copy from `src` to `dst`"));
 
     let from = common::join_repo_relative(temp, parsed.src.as_str());
     let to = common::join_repo_relative(Path::new(root), parsed.dst.as_str());

@@ -1,5 +1,5 @@
-use std::process::exit;
-use clap::{Parser, Subcommand};
+use std::process::ExitCode;
+use clap::{Parser, Subcommand, ValueEnum};
 
 mod sync;
 mod check;
@@ -10,6 +10,14 @@ mod common;
 struct Cli {
     #[command(subcommand)]
     command: Command,
+
+    /// Output format
+    #[arg(long, value_enum, default_value = "text", global = true)]
+    format: OutputFormat,
+
+    /// Disable colored output
+    #[arg(long, global = true)]
+    no_color: bool,
 
     /// Narrow down the scope of commands targets by its name
     #[arg(global=true, short, long)]
@@ -27,6 +35,12 @@ struct Cli {
     /// Use .gitwire_local in the current directory instead of .gitwire
     #[arg(global=true, short, long)]
     local: bool,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum OutputFormat {
+    Text,
+    Json,
 }
 
 #[derive(Subcommand)]
@@ -56,8 +70,17 @@ enum Command {
 
 use common::{Target, Parsed};
 
-fn main() {
+fn main() -> ExitCode {
     let cli = Cli::parse();
+
+    let json_mode = matches!(cli.format, OutputFormat::Json);
+    common::output::set_json_mode(json_mode);
+
+    let no_color = cli.no_color
+        || std::env::var_os("NO_COLOR").is_some_and(|value| !value.is_empty());
+    if no_color {
+        colored::control::set_override(false);
+    }
 
     let target = cli.target.or(cli.name);
 
@@ -78,17 +101,37 @@ fn main() {
             check::check(Target::Direct(Parsed { name: None, dsc: None, mtd: None, url, rev, src, dst }), mode),
     };
 
-    use colored::*;
-
-    match result.as_ref() {
-        Ok(true) => println!("{}", "Success".green().bold()),
-        Ok(false) => println!("{}", "Failure".red().bold()),
-        Err(e) => eprintln!("{}", e.to_string().red().bold()),
-    }
-
     match result {
-        Ok(true) => exit(0),
-        _ => exit(1),
+        Ok(true) => {
+            if json_mode {
+                println!("{}", serde_json::json!({ "status": "success" }));
+            } else {
+                use colored::*;
+                println!("{}", "Success".green().bold());
+            }
+            ExitCode::SUCCESS
+        }
+        Ok(false) => {
+            if json_mode {
+                println!("{}", serde_json::json!({ "status": "difference" }));
+            } else {
+                use colored::*;
+                println!("{}", "Failure".red().bold());
+            }
+            ExitCode::from(1)
+        }
+        Err(e) => {
+            if json_mode {
+                println!("{}", serde_json::json!({
+                    "status": "error",
+                    "message": e.to_string()
+                }));
+            } else {
+                use colored::*;
+                eprintln!("{}", e.to_string().red().bold());
+            }
+            ExitCode::from(2)
+        }
     }
 }
 

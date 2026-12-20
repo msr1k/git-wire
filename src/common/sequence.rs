@@ -88,15 +88,15 @@ fn single(
 
     let mut result = true;
     for (i, parsed) in parsed.iter().enumerate() {
-        println!(">> {}/{} started{}", i + 1, len, additional_message(&parsed));
+        super::output::text(format_args!(">> {}/{} started{}", i + 1, len, additional_message(&parsed)));
         let tempdir = common::fetch::fetch_target_to_tempdir("", parsed)?;
         let success = operation.operate("", &parsed, &rootdir, &tempdir)?;
         if !success {
             result = false;
         }
-        println!("");
+        super::output::text(format_args!(""));
     }
-    println!(">> All {} tasks have done!\n", operation.kind());
+    super::output::text(format_args!(">> All {} tasks have done!\n", operation.kind()));
     Ok(result)
 }
 
@@ -117,14 +117,14 @@ fn parallel(
                 let operation = operation.clone();
                 move || -> Result<bool, Cause<ErrorType>> {
                     let prefix = format!("No.{} ", i + 1);
-                    println!("{}", format!(">> {}({}/{}) started{}", prefix, i + 1, len, additional_message(&parsed)).blue());
+                    super::output::text(format_args!("{}", format!(">> {}({}/{}) started{}", prefix, i + 1, len, additional_message(&parsed)).blue()));
                     let tempdir = common::fetch::fetch_target_to_tempdir(&prefix, &parsed)?;
                     let success = operation.operate(&prefix, &parsed, &rootdir, &tempdir)?;
                     if success {
-                        println!("{}", format!(">> {}({}/{}) succeeded{}", prefix, i + 1, len, additional_message(&parsed)).blue());
+                        super::output::text(format_args!("{}", format!(">> {}({}/{}) succeeded{}", prefix, i + 1, len, additional_message(&parsed)).blue()));
                         Ok(true)
                     } else {
-                        println!("{}", format!(">> {}({}/{}) failed{}", prefix, i + 1, len, additional_message(&parsed)).magenta());
+                        super::output::text(format_args!("{}", format!(">> {}({}/{}) failed{}", prefix, i + 1, len, additional_message(&parsed)).magenta()));
                         Ok(false)
                     }
                 }
@@ -132,7 +132,7 @@ fn parallel(
         }).collect();
         results.into_iter().map(|h| h.join().unwrap()).collect()
     });
-    println!("{}", format!(">> All {} tasks have done!\n", operation.kind()).blue());
+    super::output::text(format_args!("{}", format!(">> All {} tasks have done!\n", operation.kind()).blue()));
 
     let result = if let Some(_) = results.iter().find(|r| matches!(r, Ok(false))) {
         Ok(false)

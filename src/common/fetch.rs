@@ -34,7 +34,7 @@ pub fn fetch_target_to_tempdir(prefix: &str, parsed: &Parsed)
 }
 
 fn git_clone(prefix: &str, path: &Path, parsed: &Parsed) -> Result<(), Cause<ErrorType>> {
-    println!("  - {prefix}clone --no-checkout: {}", parsed.url);
+    super::output::text(format_args!("  - {prefix}clone --no-checkout: {}", parsed.url));
 
     let out = Command::new("git")
         .args([
@@ -62,10 +62,10 @@ fn git_clone(prefix: &str, path: &Path, parsed: &Parsed) -> Result<(), Cause<Err
 fn git_checkout_partial(prefix: &str, path: &Path, parsed: &Parsed) -> Result<(), Cause<ErrorType>> {
     let rev = identify_commit_hash(path, parsed)?;
     let rev = if let Some(r) = rev {
-        println!("  - {prefix}checkout partial: {} ({})", r, parsed.rev);
+        super::output::text(format_args!("  - {prefix}checkout partial: {} ({})", r, parsed.rev));
         r
     } else {
-        println!("  - {prefix}checkout partial: {}", parsed.rev);
+        super::output::text(format_args!("  - {prefix}checkout partial: {}", parsed.rev));
         parsed.rev.to_owned()
     };
 
@@ -102,10 +102,10 @@ fn git_checkout_shallow_core(prefix: &str, path: &Path, parsed: &Parsed, use_spa
     let rev = identify_commit_hash(path, parsed)?;
     let no_sparse = if use_sparse { "" } else { " (no sparse)" };
     let rev = if let Some(r) = rev {
-        println!("  - {prefix}checkout shallow{}: {} ({})", no_sparse, r, parsed.rev);
+        super::output::text(format_args!("  - {prefix}checkout shallow{}: {} ({})", no_sparse, r, parsed.rev));
         r
     } else {
-        println!("  - {prefix}checkout shallow{}: {}", no_sparse, parsed.rev);
+        super::output::text(format_args!("  - {prefix}checkout shallow{}: {}", no_sparse, parsed.rev));
         parsed.rev.to_owned()
     };
 
@@ -132,8 +132,8 @@ fn git_checkout_shallow_core(prefix: &str, path: &Path, parsed: &Parsed, use_spa
         if out.is_err() || !out.unwrap().status.success() {
             // sparse-checkout command is optional, even if it failed,
             // subsequent sequence will be performed without any problem.
-            println!("    - {prefix}Could not activate sparse-checkout feature.");
-            println!("    - {prefix}Your git client might not support this feature.");
+            super::output::text(format_args!("    - {prefix}Could not activate sparse-checkout feature."));
+            super::output::text(format_args!("    - {prefix}Your git client might not support this feature."));
         }
     }
 
