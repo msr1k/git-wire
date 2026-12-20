@@ -193,6 +193,7 @@ fn check_parsed_item_soundness_allows_rooted_subpaths_and_rejects_bare_or_empty(
         src: src.to_string(),
         dst: dst.to_string(),
         mtd: None,
+        track: None,
     };
 
     assert!(check_parsed_item_soundness(&make("src/common", "vendor/common")));

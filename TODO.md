@@ -12,7 +12,7 @@ Planned features and improvements starting from the `v1.8.0` baseline.
   - Add an optional `"exclude"` field (e.g., glob patterns like `["**/*.test.rs", "README.md"]`) to `.gitwire` entries.
   - Skip matching paths during both `sync` and `check` to avoid importing unwanted files or flagging intentional local files.
 
-- [ ] **Management & verification commands (`list`, `validate`, revision pinning/update)**
+- [x] **Management & verification commands (`list`, `validate`, revision pinning/update)**
   - `list`: Display configured entries (`name`, `dsc`, `rev`, `src`, `dst`, `mtd`) from `.gitwire` / `.gitwire_local`.
   - `validate`: Validate JSON syntax, unique `name` values, and path soundness without performing network access (useful as a CI pre-check).
   - Revision pinning / update support (e.g., `lock` or `update`): Resolve branch/tag `rev` values to commit hashes and check/update them to balance reproducibility and tracking upstream changes.

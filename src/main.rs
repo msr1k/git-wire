@@ -4,6 +4,7 @@ use clap::{Parser, Subcommand, ValueEnum};
 mod sync;
 mod check;
 mod common;
+mod management;
 
 #[derive(Parser)]
 #[command(version, author, about, long_about = None)]
@@ -66,6 +67,15 @@ enum Command {
         #[arg(long)] src: String,
         #[arg(long)] dst: String,
     },
+
+    /// Display configured targets
+    List,
+    /// Validate configuration without network access
+    Validate,
+    /// Resolve branch and tag revisions to commit hashes
+    Lock,
+    /// Refresh pinned revisions from their configured branch or tag
+    Update,
 }
 
 use common::{Target, Parsed};
@@ -96,9 +106,13 @@ fn main() -> ExitCode {
         Command::Sync => sync::sync(target, mode),
         Command::Check => check::check(target, mode),
         Command::DirectSync { url, rev, src, dst } =>
-            sync::sync(Target::Direct(Parsed { name: None, dsc: None, mtd: None, url, rev, src, dst }), mode),
+            sync::sync(Target::Direct(Parsed { name: None, dsc: None, mtd: None, track: None, url, rev, src, dst }), mode),
         Command::DirectCheck { url, rev, src, dst } =>
-            check::check(Target::Direct(Parsed { name: None, dsc: None, mtd: None, url, rev, src, dst }), mode),
+            check::check(Target::Direct(Parsed { name: None, dsc: None, mtd: None, track: None, url, rev, src, dst }), mode),
+        Command::List => return management::list(cli.local, json_mode),
+        Command::Validate => return management::validate(cli.local, json_mode),
+        Command::Lock => return management::revise(cli.local, false, json_mode),
+        Command::Update => return management::revise(cli.local, true, json_mode),
     };
 
     match result {

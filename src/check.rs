@@ -126,6 +126,7 @@ mod tests {
             src: "/src".to_string(),
             dst: "/dst".to_string(),
             mtd: None,
+            track: None,
         };
 
         let root_str = root.path().to_str().unwrap();

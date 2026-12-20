@@ -266,6 +266,7 @@ mod tests {
             src: "src".to_string(),
             dst: "dst".to_string(),
             mtd: None,
+            track: None,
         };
 
         let result = fetch_target_to_tempdir("test-cwd-err-", &parsed);
@@ -305,6 +306,7 @@ mod tests {
             src: "src".to_string(),
             dst: "dst".to_string(),
             mtd: Some(Method::Shallow),
+            track: None,
         };
 
         let result = fetch_target_to_tempdir("test-cwd-ok-", &parsed);

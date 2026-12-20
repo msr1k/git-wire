@@ -177,6 +177,22 @@ configuration without committing it to the repository.
 Other Commands
 --------
 
+### list / validate / lock / update
+
+`list` displays entries from `.gitwire` (or `.gitwire_local` with `--local`).
+`validate` checks JSON syntax, unique names, and source/destination path soundness
+without contacting remote repositories. Both support `--format json`.
+
+`lock` resolves each configured branch or tag name to its remote commit hash and
+writes the pinned hashes back to the configuration while recording the original
+ref in `track`. `update` refreshes those tracked hashes; existing hash-only
+entries remain unchanged.
+
+    $ git wire list
+    $ git wire validate
+    $ git wire lock
+    $ git wire update
+
 ### direct-sync
 
 Almost same as `sync` but it is performed based on arguments given instead `.gitwire` definition.

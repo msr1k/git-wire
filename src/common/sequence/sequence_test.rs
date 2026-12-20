@@ -102,6 +102,7 @@ fn sequence_target_direct_bypasses_file_parsing_and_always_has_one_item() {
         name: None,
         dsc: None,
         mtd: None,
+        track: None,
         url: "not-a-url".to_string(),
         rev: "main".to_string(),
         src: "src".to_string(),

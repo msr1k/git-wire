@@ -53,6 +53,8 @@ pub struct Parsed {
     pub src: String,
     pub dst: String,
     pub mtd: Option<Method>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub track: Option<String>,
 }
 
 pub enum Target {
