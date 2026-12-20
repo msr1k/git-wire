@@ -56,14 +56,23 @@ fn compare_with_temp(prefix: &str, parsed: &Parsed, root: &str, temp: &Path) -> 
     let temp = common::join_repo_relative(temp, parsed.src.as_str());
     let root = common::join_repo_relative(Path::new(root), parsed.dst.as_str());
 
+    use colored::*;
+
+    if !temp.is_dir() {
+        println!("{}", format!("    {prefix}! source path {:?} is not a directory", temp).red());
+        return Ok(false);
+    }
+    if !root.is_dir() {
+        println!("{}", format!("    {prefix}! destination path {:?} is not a directory", root).red());
+        return Ok(false);
+    }
+
     let fc1 = FolderCompare::new(&temp, &root, &vec![])
         .or_else(|e| Err(cause!(CheckDifferenceExecutionError(e))))?;
     let fc2 = FolderCompare::new(&root, &temp, &vec![])
         .or_else(|e| Err(cause!(CheckDifferenceExecutionError(e))))?;
 
     let mut result = true;
-
-    use colored::*;
 
     if fc1.new_files.len() > 0 {
         let temp_root = temp_root.to_str()
