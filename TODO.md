@@ -34,7 +34,7 @@ Planned features and improvements starting from the `v1.8.0` baseline.
 
 ## Bug Fixes & Code Improvements (v1.8.0 baseline)
 
-- [ ] **Remove process-wide `set_current_dir` in fetch (`src/common/fetch.rs`)**
+- [x] **Remove process-wide `set_current_dir` in fetch (`src/common/fetch.rs`)**
   - `fetch_target_to_tempdir` calls `std::env::set_current_dir(tempdir.path())`, which races across threads in parallel mode and leaves the process cwd changed on error. All `git` commands already accept `-C <path>`, so changing process cwd is unnecessary.
 
 - [ ] **Fix regex escaping and ref matching in `identify_commit_hash` (`src/common/fetch.rs`)**

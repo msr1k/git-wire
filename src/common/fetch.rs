@@ -19,9 +19,6 @@ pub fn fetch_target_to_tempdir(prefix: &str, parsed: &Parsed)
     let tempdir = TempDir::with_prefix(prefix)
         .or_else(|e| Err(cause!(TempDirCreationError).src(e)))?;
 
-    std::env::set_current_dir(tempdir.path())
-        .or_else(|e| Err(cause!(GitCheckoutChangeDirectoryError).src(e)))?;
-
     git_clone(prefix, tempdir.path(), parsed)?;
 
     let method = match parsed.mtd.as_ref() {
@@ -231,5 +228,91 @@ fn identify_commit_hash(path: &Path, parsed: &Parsed) -> Result<Option<String>, 
         // There is no items among refs/heads and refs/tags.
         // `parsed.rev` must be a commit hash value or at least part of that.
         Ok(None)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::env;
+    use std::fs;
+
+    use crate::common::parse::parse_test::FILE_LOCK;
+
+    fn run_git(dir: &Path, args: &[&str]) {
+        let out = Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(args)
+            .output()
+            .expect("failed to execute git");
+        assert!(
+            out.status.success(),
+            "git {:?} failed: {}",
+            args,
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    #[test]
+    fn fetch_does_not_change_cwd_on_error() {
+        let _lock = FILE_LOCK.lock().unwrap();
+        let before = env::current_dir().unwrap();
+        let parsed = Parsed {
+            name: None,
+            dsc: None,
+            url: "file:///nonexistent/repo.git".to_string(),
+            rev: "main".to_string(),
+            src: "src".to_string(),
+            dst: "dst".to_string(),
+            mtd: None,
+        };
+
+        let result = fetch_target_to_tempdir("test-cwd-err-", &parsed);
+        let after = env::current_dir().unwrap();
+
+        assert!(result.is_err());
+        assert_eq!(before, after);
+    }
+
+    #[test]
+    fn fetch_does_not_change_cwd_on_success() {
+        let _lock = FILE_LOCK.lock().unwrap();
+        let before = env::current_dir().unwrap();
+
+        // Set up a temporary local git repository compatible with shallow/filtered clone.
+        let origin = TempDir::with_prefix("git-wire-origin-").unwrap();
+        let origin_path = origin.path();
+        run_git(origin_path, &["init", "-b", "main"]);
+        run_git(origin_path, &["config", "user.name", "test"]);
+        run_git(origin_path, &["config", "user.email", "test@example.com"]);
+        run_git(origin_path, &["config", "uploadpack.allowfilter", "true"]);
+        run_git(origin_path, &["config", "uploadpack.allowanysha1inwant", "true"]);
+
+        let src_dir = origin_path.join("src");
+        fs::create_dir_all(&src_dir).unwrap();
+        fs::write(src_dir.join("hello.txt"), "hello git-wire").unwrap();
+
+        run_git(origin_path, &["add", "."]);
+        run_git(origin_path, &["commit", "-m", "initial"]);
+
+        let url = format!("file://{}", origin_path.to_str().unwrap());
+        let parsed = Parsed {
+            name: None,
+            dsc: None,
+            url,
+            rev: "main".to_string(),
+            src: "src".to_string(),
+            dst: "dst".to_string(),
+            mtd: Some(Method::Shallow),
+        };
+
+        let result = fetch_target_to_tempdir("test-cwd-ok-", &parsed);
+        let after = env::current_dir().unwrap();
+
+        assert_eq!(before, after);
+        let tempdir = result.expect("fetch from local temp repo should succeed");
+        let content = fs::read_to_string(tempdir.path().join("src/hello.txt")).unwrap();
+        assert_eq!(content, "hello git-wire");
     }
 }

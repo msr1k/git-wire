@@ -112,11 +112,9 @@ fn sequence_target_direct_bypasses_file_parsing_and_always_has_one_item() {
     // When: sequence is called with Target::Direct (neither .gitwire file is read)
     let result = sequence(Target::Direct(parsed), op, Mode::Single);
 
-    // fetch_target_to_tempdir changes the process cwd; restore it for subsequent tests
-    let _ = std::env::set_current_dir(&saved_cwd);
-
-    // Then: error originates from the git network operation, not from file parsing or
-    // an empty item list.
+    // Then: process cwd is unchanged and error originates from git, not file parsing
+    // or an empty item list.
+    assert_eq!(std::env::current_dir().unwrap(), saved_cwd);
     let err = result.unwrap_err();
     assert!(
         !matches!(*err, DotGitWireFileOpenError),
