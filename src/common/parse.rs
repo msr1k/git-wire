@@ -18,6 +18,15 @@ pub fn parse_gitwire() -> Result<(String, Vec<Parsed>), Cause<ErrorType>> {
 }
 
 pub fn parse_gitwire_local() -> Result<(String, Vec<Parsed>), Cause<ErrorType>> {
+    let (root, file) = local_file_path()?;
+    Ok((root, parse_dotgitwire_file(file)?))
+}
+
+pub fn config_path(local: bool) -> Result<(String, String), Cause<ErrorType>> {
+    if local { local_file_path() } else { get_dotgitwire_file_path() }
+}
+
+fn local_file_path() -> Result<(String, String), Cause<ErrorType>> {
     let cwd = std::env::current_dir()
         .or_else(|_| Err(cause!(CurrentDirRetrieveError)))?;
     let root = cwd.into_os_string()
@@ -27,7 +36,7 @@ pub fn parse_gitwire_local() -> Result<(String, Vec<Parsed>), Cause<ErrorType>> 
     if !Path::new(&file).exists() {
         return Err(cause!(DotGitWireFileOpenError, "There is no .gitwire_local file in this directory"));
     }
-    Ok((root, parse_dotgitwire_file(file)?))
+    Ok((root, file))
 }
 
 fn get_dotgitwire_file_path() -> Result<(String, String), Cause<ErrorType>> {
@@ -57,6 +66,11 @@ fn parse_dotgitwire_file(file: String) -> Result<Vec<Parsed>, Cause<ErrorType>> 
     let parsed: Vec<Parsed> = serde_json::from_reader(reader)
         .or_else(|e| Err(cause!(DotGitWireFileParseError, ".gitwire file format is wrong").src(e)))?;
 
+    validate_entries(&parsed)?;
+    Ok(parsed)
+}
+
+pub fn validate_entries(parsed: &[Parsed]) -> Result<(), Cause<ErrorType>> {
     if parsed.iter().any(|item| !check_parsed_item_soundness(item)) {
         Err(cause!(DotGitWireFileSoundnessError, ".gitwire file's `src` and `dst` must be non-empty paths within the repository and must not include '.', '..', '.git', or path prefixes."))?
     }
@@ -69,7 +83,7 @@ fn parse_dotgitwire_file(file: String) -> Result<Vec<Parsed>, Cause<ErrorType>> 
         Err(cause!(DotGitWireFileNameNotUniqueError, ".gitwire file's `name`s must be differ each other."))?
     }
 
-    Ok(parsed)
+    Ok(())
 }
 
 fn remove_line_ending(string: String) -> String {

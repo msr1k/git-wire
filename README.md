@@ -166,7 +166,9 @@ Unless you specify this option, commands work on multiple threads.
 
 ### local
 
-`-l` or `--local` can be added for both commands sync and check.
+`-l` or `--local` selects the local configuration for `sync`, `check`,
+`list`, `validate`, `lock`, and `update`. Using it with `direct-sync` or
+`direct-check` is an argument error (exit code 2).
 
 When you add this option, the command reads `.gitwire_local` from the current
 working directory instead of reading `.gitwire` from the repository root.
@@ -185,13 +187,21 @@ without contacting remote repositories. Both support `--format json`.
 
 `lock` resolves each configured branch or tag name to its remote commit hash and
 writes the pinned hashes back to the configuration while recording the original
-ref in `track`. `update` refreshes those tracked hashes; existing hash-only
-entries remain unchanged.
+ref in `track`. You can also run `update` first: when `rev` is a branch or
+tag, it pins the current commit and saves that ref in `track`. Later updates
+resolve `track` again. Entries containing only a commit hash stay pinned.
+
+Use `--name NAME` (or `-n`, `--target`, `-t`) on any of these four commands
+to select one entry by exact name. Without a name, all entries are selected.
+The configuration must still be valid as a whole, including unique names.
+A named `validate` confirms that the selected entry exists and reports one
+entry. An unknown name gives exit code 2. Named `lock` and `update` resolve
+and change only the selected entry.
 
     $ git wire list
     $ git wire validate
     $ git wire lock
-    $ git wire update
+    $ git wire update --name common
 
 ### direct-sync
 

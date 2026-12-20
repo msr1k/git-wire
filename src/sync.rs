@@ -60,6 +60,10 @@ fn move_from_temp(
     let from = common::join_repo_relative(temp, parsed.src.as_str());
     let to = common::join_repo_relative(Path::new(root), parsed.dst.as_str());
 
+    if !from.is_dir() {
+        return Err(cause!(MoveFromTempToDestError).msg(format!("Source is not a directory: {:?}", from)));
+    }
+
     let mut opt = fs_extra::dir::CopyOptions::new();
     opt.overwrite = true;
     opt.copy_inside = true;

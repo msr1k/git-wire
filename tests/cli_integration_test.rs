@@ -1,16 +1,18 @@
-// Integration tests for CLI commands.
-//
-// These tests run the compiled binary to verify that the subcommands are
-// recognised, parse their required arguments correctly, and produce useful
-// error messages when arguments are missing.
-//
-
 const BIN: &str = env!("CARGO_BIN_EXE_git-wire");
 
-fn run_git(dir: &std::path::Path, args: &[&str]) {
-    let output = std::process::Command::new("git").arg("-C").arg(dir).args(args)
-        .output().expect("failed to execute git");
-    assert!(output.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&output.stderr));
+fn run_git(dir: &std::path::Path, args: &[&str]) -> String {
+    let output = std::process::Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .output()
+        .expect("failed to execute git");
+    assert!(
+        output.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stdout).unwrap().trim().to_owned()
 }
 
 fn local_config(cwd: &std::path::Path, url: &std::path::Path, rev: &str) {
@@ -18,7 +20,11 @@ fn local_config(cwd: &std::path::Path, url: &std::path::Path, rev: &str) {
         "name":"sample", "dsc":"sample description", "url":url,
         "rev":rev, "src":"src", "dst":"vendor/src", "mtd":"shallow"
     }]);
-    std::fs::write(cwd.join(".gitwire_local"), serde_json::to_vec_pretty(&config).unwrap()).unwrap();
+    std::fs::write(
+        cwd.join(".gitwire_local"),
+        serde_json::to_vec_pretty(&config).unwrap(),
+    )
+    .unwrap();
 }
 
 #[test]
@@ -26,14 +32,32 @@ fn list_and_validate_read_local_config_and_list_json_contains_configured_fields(
     let cwd = temp_dir::TempDir::new().unwrap();
     local_config(cwd.path(), std::path::Path::new("/example/repo"), "main");
 
-    let valid = std::process::Command::new(BIN).current_dir(cwd.path())
-        .args(["validate", "--local", "--format", "json"]).output().unwrap();
-    assert!(valid.status.success(), "{}", String::from_utf8_lossy(&valid.stderr));
-    assert_eq!(serde_json::from_slice::<serde_json::Value>(&valid.stdout).unwrap()["status"], "valid");
+    let valid = std::process::Command::new(BIN)
+        .current_dir(cwd.path())
+        .env("PATH", cwd.path())
+        .args(["validate", "--local", "--format", "json"])
+        .output()
+        .unwrap();
+    assert!(
+        valid.status.success(),
+        "{}",
+        String::from_utf8_lossy(&valid.stderr)
+    );
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&valid.stdout).unwrap()["status"],
+        "valid"
+    );
 
-    let listed = std::process::Command::new(BIN).current_dir(cwd.path())
-        .args(["list", "--local", "--format", "json"]).output().unwrap();
-    assert!(listed.status.success(), "{}", String::from_utf8_lossy(&listed.stderr));
+    let listed = std::process::Command::new(BIN)
+        .current_dir(cwd.path())
+        .args(["list", "--local", "--format", "json"])
+        .output()
+        .unwrap();
+    assert!(
+        listed.status.success(),
+        "{}",
+        String::from_utf8_lossy(&listed.stderr)
+    );
     let entries: serde_json::Value = serde_json::from_slice(&listed.stdout).unwrap();
     assert_eq!(entries[0]["name"], "sample");
     assert_eq!(entries[0]["dsc"], "sample description");
@@ -47,15 +71,77 @@ fn list_and_validate_read_local_config_and_list_json_contains_configured_fields(
 fn validate_rejects_duplicate_names_without_network_access() {
     let cwd = temp_dir::TempDir::new().unwrap();
     let entry = serde_json::json!({"name":"dup", "url":"https://invalid.example/repo", "rev":"main", "src":"src", "dst":"dst"});
-    std::fs::write(cwd.path().join(".gitwire_local"), serde_json::to_vec(&vec![entry.clone(), entry]).unwrap()).unwrap();
-    let output = std::process::Command::new(BIN).current_dir(cwd.path())
-        .args(["validate", "--local", "--format", "json"]).output().unwrap();
+    std::fs::write(
+        cwd.path().join(".gitwire_local"),
+        serde_json::to_vec(&vec![entry.clone(), entry]).unwrap(),
+    )
+    .unwrap();
+    let output = std::process::Command::new(BIN)
+        .current_dir(cwd.path())
+        .env("PATH", cwd.path())
+        .args(["validate", "--local", "--format", "json"])
+        .output()
+        .unwrap();
     assert_eq!(output.status.code(), Some(2));
-    assert_eq!(serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap()["status"], "error");
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap()["status"],
+        "error"
+    );
 }
 
 #[test]
 fn lock_pins_remote_ref_and_update_refreshes_tracked_hash() {
+    let repo = upstream();
+    let config_dir = temp_dir::TempDir::new().unwrap();
+    local_config(config_dir.path(), repo.path(), "main");
+
+    let lock = std::process::Command::new(BIN)
+        .current_dir(config_dir.path())
+        .args(["lock", "--local"])
+        .output()
+        .unwrap();
+    assert!(
+        lock.status.success(),
+        "{}",
+        String::from_utf8_lossy(&lock.stderr)
+    );
+    let pinned: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(config_dir.path().join(".gitwire_local")).unwrap())
+            .unwrap();
+    let first_hash = pinned[0]["rev"].as_str().unwrap().to_owned();
+    assert_eq!(first_hash, run_git(repo.path(), &["rev-parse", "HEAD"]));
+    assert_eq!(pinned[0]["track"], "main");
+
+    std::fs::write(repo.path().join("src/file"), "second").unwrap();
+    run_git(repo.path(), &["add", "."]);
+    run_git(repo.path(), &["commit", "-m", "second"]);
+    let destination = config_dir.path().join("vendor/src/file");
+    std::fs::create_dir_all(config_dir.path().join("vendor")).unwrap();
+    cli_json(config_dir.path(), &["sync", "--local"], 0);
+    assert_eq!(std::fs::read_to_string(&destination).unwrap(), "first");
+    let update = std::process::Command::new(BIN)
+        .current_dir(config_dir.path())
+        .args(["update", "--local"])
+        .output()
+        .unwrap();
+    assert!(
+        update.status.success(),
+        "{}",
+        String::from_utf8_lossy(&update.stderr)
+    );
+    let updated: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(config_dir.path().join(".gitwire_local")).unwrap())
+            .unwrap();
+    assert_eq!(
+        updated[0]["rev"],
+        run_git(repo.path(), &["rev-parse", "HEAD"])
+    );
+    assert_eq!(updated[0]["track"], "main");
+    cli_json(config_dir.path(), &["sync", "--local"], 0);
+    assert_eq!(std::fs::read_to_string(destination).unwrap(), "second");
+}
+
+fn upstream() -> temp_dir::TempDir {
     let repo = temp_dir::TempDir::new().unwrap();
     run_git(repo.path(), &["init", "-b", "main"]);
     run_git(repo.path(), &["config", "user.email", "test@example.com"]);
@@ -64,270 +150,257 @@ fn lock_pins_remote_ref_and_update_refreshes_tracked_hash() {
     std::fs::write(repo.path().join("src/file"), "first").unwrap();
     run_git(repo.path(), &["add", "."]);
     run_git(repo.path(), &["commit", "-m", "first"]);
-    let config_dir = temp_dir::TempDir::new().unwrap();
-    local_config(config_dir.path(), repo.path(), "main");
-
-    let lock = std::process::Command::new(BIN).current_dir(config_dir.path()).args(["lock", "--local"]).output().unwrap();
-    assert!(lock.status.success(), "{}", String::from_utf8_lossy(&lock.stderr));
-    let pinned: serde_json::Value = serde_json::from_slice(&std::fs::read(config_dir.path().join(".gitwire_local")).unwrap()).unwrap();
-    let first_hash = pinned[0]["rev"].as_str().unwrap().to_owned();
-    assert_eq!(first_hash.len(), 40);
-    assert_eq!(pinned[0]["track"], "main");
-
-    std::fs::write(repo.path().join("src/file"), "second").unwrap();
-    run_git(repo.path(), &["add", "."]);
-    run_git(repo.path(), &["commit", "-m", "second"]);
-    let update = std::process::Command::new(BIN).current_dir(config_dir.path()).args(["update", "--local"]).output().unwrap();
-    assert!(update.status.success(), "{}", String::from_utf8_lossy(&update.stderr));
-    let updated: serde_json::Value = serde_json::from_slice(&std::fs::read(config_dir.path().join(".gitwire_local")).unwrap()).unwrap();
-    assert_ne!(updated[0]["rev"].as_str().unwrap(), first_hash);
-    assert_eq!(updated[0]["track"], "main");
+    repo
 }
 
-// --- direct-sync: subcommand is recognised ---
+fn cli_json(dir: &std::path::Path, args: &[&str], code: i32) -> serde_json::Value {
+    let output = std::process::Command::new(BIN)
+        .current_dir(dir)
+        .args(args)
+        .args(["--format", "json"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(code), "{args:?}: {output:?}");
+    serde_json::from_slice(&output.stdout).unwrap()
+}
 
 #[test]
-fn direct_sync_without_args_reports_missing_args_not_unknown_subcommand() {
-    // Given: direct-sync called without any required arguments
-    let output = std::process::Command::new(BIN)
-        .args(["direct-sync"])
-        .output()
-        .expect("failed to run binary");
-
-    // Then: the binary exits with an error about missing arguments, not
-    //       "unrecognized subcommand" (which would mean the command was never added)
-    assert!(!output.status.success());
-    let stderr = String::from_utf8(output.stderr).unwrap();
-    assert!(
-        !stderr.contains("unrecognized subcommand"),
-        "unexpected 'unrecognized subcommand' in stderr: {stderr}"
+fn annotated_tag_pins_its_commit_even_when_update_is_run_first() {
+    let repo = upstream();
+    run_git(repo.path(), &["tag", "-a", "v1", "-m", "release"]);
+    run_git(
+        repo.path(),
+        &["commit", "--allow-empty", "-m", "advance main"],
     );
-}
-
-// --- direct-sync: --help shows all four required args ---
-
-#[test]
-fn direct_sync_help_lists_url_rev_src_dst_args() {
-    // Given: direct-sync --help
-    let output = std::process::Command::new(BIN)
-        .args(["direct-sync", "--help"])
-        .output()
-        .expect("failed to run binary");
-
-    // Then: exits 0 and stdout documents all required flags
-    assert!(output.status.success(), "direct-sync --help should exit 0");
-    let stdout = String::from_utf8(output.stdout).unwrap();
-    assert!(stdout.contains("--url"),  "help should mention --url\n{stdout}");
-    assert!(stdout.contains("--rev"),  "help should mention --rev\n{stdout}");
-    assert!(stdout.contains("--src"),  "help should mention --src\n{stdout}");
-    assert!(stdout.contains("--dst"),  "help should mention --dst\n{stdout}");
-}
-
-// --- direct-sync: each required arg is individually enforced ---
-
-#[test]
-fn direct_sync_fails_when_url_is_missing() {
-    // Given: direct-sync without --url
-    let output = std::process::Command::new(BIN)
-        .args(["direct-sync", "--rev", "main", "--src", "src", "--dst", "dst"])
-        .output()
-        .expect("failed to run binary");
-
-    // Then: non-zero exit
-    assert!(!output.status.success());
-}
-
-#[test]
-fn direct_sync_fails_when_rev_is_missing() {
-    // Given: direct-sync without --rev
-    let output = std::process::Command::new(BIN)
-        .args(["direct-sync", "--url", "https://example.com/r", "--src", "src", "--dst", "dst"])
-        .output()
-        .expect("failed to run binary");
-
-    assert!(!output.status.success());
-}
-
-#[test]
-fn direct_sync_fails_when_src_is_missing() {
-    // Given: direct-sync without --src
-    let output = std::process::Command::new(BIN)
-        .args(["direct-sync", "--url", "https://example.com/r", "--rev", "main", "--dst", "dst"])
-        .output()
-        .expect("failed to run binary");
-
-    assert!(!output.status.success());
-}
-
-#[test]
-fn direct_sync_fails_when_dst_is_missing() {
-    // Given: direct-sync without --dst
-    let output = std::process::Command::new(BIN)
-        .args(["direct-sync", "--url", "https://example.com/r", "--rev", "main", "--src", "src"])
-        .output()
-        .expect("failed to run binary");
-
-    assert!(!output.status.success());
-}
-
-// --- direct-check: subcommand is recognised ---
-
-#[test]
-fn direct_check_without_args_reports_missing_args_not_unknown_subcommand() {
-    // Given: direct-check called without any required arguments
-    let output = std::process::Command::new(BIN)
-        .args(["direct-check"])
-        .output()
-        .expect("failed to run binary");
-
-    assert!(!output.status.success());
-    let stderr = String::from_utf8(output.stderr).unwrap();
-    assert!(
-        !stderr.contains("unrecognized subcommand"),
-        "unexpected 'unrecognized subcommand' in stderr: {stderr}"
+    assert_ne!(
+        run_git(repo.path(), &["rev-parse", "HEAD"]),
+        run_git(repo.path(), &["rev-parse", "v1^{commit}"])
     );
+    let dir = temp_dir::TempDir::new().unwrap();
+    local_config(dir.path(), repo.path(), "v1");
+    cli_json(dir.path(), &["update", "--local"], 0);
+    let list = cli_json(dir.path(), &["list", "--local"], 0);
+    assert_eq!(
+        list[0]["rev"],
+        run_git(repo.path(), &["rev-parse", "v1^{commit}"])
+    );
+    assert_eq!(list[0]["track"], "v1");
 }
 
-// --- direct-check: --help shows all four required args ---
-
 #[test]
-fn direct_check_help_lists_url_rev_src_dst_args() {
-    // Given: direct-check --help
-    let output = std::process::Command::new(BIN)
-        .args(["direct-check", "--help"])
-        .output()
-        .expect("failed to run binary");
-
-    assert!(output.status.success(), "direct-check --help should exit 0");
-    let stdout = String::from_utf8(output.stdout).unwrap();
-    assert!(stdout.contains("--url"),  "help should mention --url\n{stdout}");
-    assert!(stdout.contains("--rev"),  "help should mention --rev\n{stdout}");
-    assert!(stdout.contains("--src"),  "help should mention --src\n{stdout}");
-    assert!(stdout.contains("--dst"),  "help should mention --dst\n{stdout}");
+fn hash_only_config_is_unchanged_even_if_remote_is_unavailable() {
+    let dir = temp_dir::TempDir::new().unwrap();
+    local_config(dir.path(), &dir.path().join("absent"), &"a".repeat(40));
+    let file = dir.path().join(".gitwire_local");
+    let before = std::fs::read(&file).unwrap();
+    for command in ["lock", "update"] {
+        assert_eq!(cli_json(dir.path(), &[command, "--local"], 0)["changed"], 0);
+        assert_eq!(std::fs::read(&file).unwrap(), before);
+    }
 }
 
-// --- direct-sync / direct-check: --local flag is accepted (global flag) ---
+#[test]
+fn unresolved_second_entry_preserves_entire_config() {
+    let repo = upstream();
+    let dir = temp_dir::TempDir::new().unwrap();
+    let entries = ["main", "missing"].map(|rev| {
+        serde_json::json!({
+            "url":repo.path(), "rev":rev, "src":"src", "dst":"dst"
+        })
+    });
+    let before = serde_json::to_vec(&entries).unwrap();
+    let file = dir.path().join(".gitwire_local");
+    std::fs::write(&file, &before).unwrap();
+    for command in ["lock", "update"] {
+        assert_eq!(
+            cli_json(dir.path(), &[command, "--local"], 2)["status"],
+            "error"
+        );
+        assert_eq!(std::fs::read(&file).unwrap(), before);
+    }
+}
 
 #[test]
-fn direct_sync_accepts_local_flag_at_parse_level() {
-    // Given: --local is a global flag; it must be accepted with direct-sync
-    // even though the implementation ignores it for Target::Direct
-    let output = std::process::Command::new(BIN)
-        .args(["direct-sync", "--local", "--help"])
-        .output()
-        .expect("failed to run binary");
+fn parallel_check_reports_content_differences_and_runtime_errors() {
+    let repo = upstream();
+    let dir = temp_dir::TempDir::new().unwrap();
+    let mut entries = ["one", "two"].map(|dst| {
+        serde_json::json!({
+            "url":repo.path(), "rev":"main", "src":"src", "dst":dst
+        })
+    });
+    let config = dir.path().join(".gitwire_local");
+    std::fs::write(&config, serde_json::to_vec(&entries).unwrap()).unwrap();
+    cli_json(dir.path(), &["sync", "--local"], 0);
+    let check = |code| cli_json(dir.path(), &["check", "--local"], code)["status"].clone();
+    assert_eq!(check(0), "success");
+    let file = dir.path().join("two/file");
+    std::fs::remove_file(&file).unwrap();
+    assert_eq!(check(1), "difference");
+    std::fs::write(&file, "changed").unwrap();
+    assert_eq!(check(1), "difference");
+    std::fs::write(&file, "first").unwrap();
+    std::fs::write(dir.path().join("two/extra"), "extra").unwrap();
+    assert_eq!(check(1), "difference");
+    entries[0]["url"] = serde_json::json!(dir.path().join("missing"));
+    std::fs::write(&config, serde_json::to_vec(&entries).unwrap()).unwrap();
+    assert_eq!(check(2), "error");
+}
 
-    // Then: exits 0 (--local does not cause a parse error for this subcommand)
+#[test]
+fn sync_preserves_existing_destination_when_source_is_missing() {
+    let repo = upstream();
+    let dir = temp_dir::TempDir::new().unwrap();
+    let config = serde_json::json!([{"url":repo.path(), "rev":"main","src":"missing","dst":"dst"}]);
+    std::fs::write(dir.path().join(".gitwire_local"), config.to_string()).unwrap();
+    std::fs::create_dir(dir.path().join("dst")).unwrap();
+    let file = dir.path().join("dst/local");
+    std::fs::write(&file, "keep").unwrap();
+    cli_json(dir.path(), &["sync", "--local"], 2);
+    assert_eq!(std::fs::read_to_string(file).unwrap(), "keep");
+}
+
+#[test]
+fn subdirectory_uses_repository_config_and_local_flag_uses_current_directory() {
+    let repo = upstream();
+    let nested = repo.path().join("src");
+    local_config(repo.path(), repo.path(), "main");
+    std::fs::rename(
+        repo.path().join(".gitwire_local"),
+        repo.path().join(".gitwire"),
+    )
+    .unwrap();
+    assert_eq!(cli_json(&nested, &["list"], 0)[0]["rev"], "main");
+    for args in [
+        vec!["check", "--local"],
+        vec!["check", "--local", "--name", "missing"],
+    ] {
+        assert!(cli_json(&nested, &args, 2)["message"]
+            .as_str()
+            .unwrap()
+            .contains("no .gitwire_local"));
+    }
+    local_config(&nested, repo.path(), "other");
+    assert_eq!(cli_json(&nested, &["-l", "list"], 0)[0]["rev"], "other");
     assert!(
-        output.status.success(),
-        "--local should not cause a parse error for direct-sync"
+        cli_json(&nested, &["check", "--local", "--name", "missing"], 2)["message"]
+            .as_str()
+            .unwrap()
+            .contains("no items")
     );
 }
 
 #[test]
-fn direct_check_accepts_local_flag_at_parse_level() {
-    // Given: --local is a global flag; it must be accepted with direct-check
-    let output = std::process::Command::new(BIN)
-        .args(["direct-check", "--local", "--help"])
-        .output()
-        .expect("failed to run binary");
+fn help_documents_commands_and_local_flags() {
+    for command in ["sync", "check", "list", "validate", "lock", "update"] {
+        let output = std::process::Command::new(BIN)
+            .args([command, "--help"])
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        assert!(
+            String::from_utf8(output.stdout)
+                .unwrap()
+                .contains("--local"),
+            "{command}"
+        );
+    }
+    for command in ["direct-sync", "direct-check"] {
+        let output = std::process::Command::new(BIN)
+            .args([command, "--help"])
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        let help = String::from_utf8(output.stdout).unwrap();
+        assert!(!help.contains("--local"));
+        for option in ["--url", "--rev", "--src", "--dst"] {
+            assert!(help.contains(option));
+        }
+    }
+}
 
-    assert!(
-        output.status.success(),
-        "--local should not cause a parse error for direct-check"
+#[test]
+fn direct_commands_reject_local_before_or_after_the_command() {
+    for command in ["direct-sync", "direct-check"] {
+        for flag in ["--local", "-l"] {
+            for args in [[command, flag], [flag, command]] {
+                let output = std::process::Command::new(BIN)
+                    .args(args)
+                    .args([
+                        "--url", "unused", "--rev", "main", "--src", "src", "--dst", "dst",
+                    ])
+                    .output()
+                    .unwrap();
+                assert_eq!(output.status.code(), Some(2), "{args:?}");
+                assert!(
+                    String::from_utf8(output.stderr).unwrap().contains(flag),
+                    "{args:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn direct_commands_identify_each_missing_required_argument() {
+    for command in ["direct-sync", "direct-check"] {
+        let options = ["--url", "--rev", "--src", "--dst"];
+        for missing in options {
+            let mut cli = std::process::Command::new(BIN);
+            cli.arg(command);
+            for option in options {
+                if option != missing {
+                    cli.args([option, "value"]);
+                }
+            }
+            let result = cli.output().unwrap();
+            assert_eq!(result.status.code(), Some(2));
+            let stderr = String::from_utf8(result.stderr).unwrap();
+            assert!(
+                stderr.split("Usage:").next().unwrap().contains(missing),
+                "{stderr}"
+            );
+        }
+    }
+}
+
+#[test]
+fn management_commands_select_an_exact_name_and_preserve_other_entries() {
+    let repo = upstream();
+    let dir = temp_dir::TempDir::new().unwrap();
+    let file = dir.path().join(".gitwire_local");
+    let other = serde_json::json!({"name":"app-extra","rev":"missing","src":"src","dst":"other","url":"unavailable","notes":"keep"});
+    let app =
+        serde_json::json!({"name":"app","rev":"main","src":"src","dst":"app","url":repo.path()});
+    std::fs::write(&file, serde_json::json!([other, app]).to_string()).unwrap();
+    let listed = cli_json(dir.path(), &["list", "--local", "--target", "app"], 0);
+    assert_eq!(listed.as_array().unwrap().len(), 1);
+    assert_eq!(listed[0]["name"], "app");
+    assert_eq!(
+        cli_json(dir.path(), &["validate", "--local", "-n", "app"], 0)["items"],
+        1
     );
-}
-
-// --- sync: --local flag is accepted ---
-
-#[test]
-fn sync_help_mentions_local_flag() {
-    // Given: sync --help
-    let output = std::process::Command::new(BIN)
-        .args(["sync", "--help"])
-        .output()
-        .expect("failed to run binary");
-
-    // Then: exits 0 and help text documents the --local / -l flag
-    assert!(output.status.success(), "sync --help should exit 0");
-    let stdout = String::from_utf8(output.stdout).unwrap();
-    assert!(stdout.contains("--local"), "sync --help should mention --local\n{stdout}");
-    assert!(stdout.contains("-l"), "sync --help should mention -l\n{stdout}");
-}
-
-#[test]
-fn sync_accepts_local_flag_at_parse_level() {
-    // Given: --local is a global flag; it must be accepted with sync
-    let output = std::process::Command::new(BIN)
-        .args(["sync", "--local", "--help"])
-        .output()
-        .expect("failed to run binary");
-
-    // Then: exits 0 (--local does not cause a parse error)
-    assert!(
-        output.status.success(),
-        "--local should not cause a parse error for sync"
-    );
-}
-
-#[test]
-fn sync_accepts_local_short_flag_at_parse_level() {
-    // Given: -l is the short form of --local; it must be accepted with sync
-    let output = std::process::Command::new(BIN)
-        .args(["sync", "-l", "--help"])
-        .output()
-        .expect("failed to run binary");
-
-    // Then: exits 0 (-l does not cause a parse error)
-    assert!(
-        output.status.success(),
-        "-l should not cause a parse error for sync"
-    );
-}
-
-// --- check: --local flag is accepted ---
-
-#[test]
-fn check_help_mentions_local_flag() {
-    // Given: check --help
-    let output = std::process::Command::new(BIN)
-        .args(["check", "--help"])
-        .output()
-        .expect("failed to run binary");
-
-    // Then: exits 0 and help text documents the --local / -l flag
-    assert!(output.status.success(), "check --help should exit 0");
-    let stdout = String::from_utf8(output.stdout).unwrap();
-    assert!(stdout.contains("--local"), "check --help should mention --local\n{stdout}");
-    assert!(stdout.contains("-l"), "check --help should mention -l\n{stdout}");
-}
-
-#[test]
-fn check_accepts_local_flag_at_parse_level() {
-    // Given: --local is a global flag; it must be accepted with check
-    let output = std::process::Command::new(BIN)
-        .args(["check", "--local", "--help"])
-        .output()
-        .expect("failed to run binary");
-
-    // Then: exits 0 (--local does not cause a parse error)
-    assert!(
-        output.status.success(),
-        "--local should not cause a parse error for check"
-    );
-}
-
-#[test]
-fn check_accepts_local_short_flag_at_parse_level() {
-    // Given: -l is the short form of --local; it must be accepted with check
-    let output = std::process::Command::new(BIN)
-        .args(["check", "-l", "--help"])
-        .output()
-        .expect("failed to run binary");
-
-    // Then: exits 0 (-l does not cause a parse error)
-    assert!(
-        output.status.success(),
-        "-l should not cause a parse error for check"
-    );
+    for (command, flag) in [("lock", "--name"), ("update", "-t")] {
+        assert_eq!(
+            cli_json(dir.path(), &[command, "--local", flag, "app"], 0)["changed"],
+            1
+        );
+        let entries: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        assert_eq!(entries[0], other);
+        assert_eq!(
+            entries[1]["rev"],
+            run_git(repo.path(), &["rev-parse", "HEAD"])
+        );
+        assert_eq!(entries[1]["track"], "main");
+        run_git(repo.path(), &["commit", "--allow-empty", "-m", "advance"]);
+    }
+    let original = std::fs::read(&file).unwrap();
+    for command in ["list", "validate", "lock", "update"] {
+        assert_eq!(
+            cli_json(dir.path(), &[command, "--local", "--name", "absent"], 2)["status"],
+            "error"
+        );
+        assert_eq!(std::fs::read(&file).unwrap(), original);
+    }
 }

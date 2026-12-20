@@ -237,7 +237,6 @@ mod tests {
     use std::env;
     use std::fs;
 
-    use crate::common::parse::parse_test::FILE_LOCK;
 
     fn run_git(dir: &Path, args: &[&str]) {
         let out = Command::new("git")
@@ -256,7 +255,6 @@ mod tests {
 
     #[test]
     fn fetch_does_not_change_cwd_on_error() {
-        let _lock = FILE_LOCK.lock().unwrap();
         let before = env::current_dir().unwrap();
         let parsed = Parsed {
             name: None,
@@ -278,7 +276,6 @@ mod tests {
 
     #[test]
     fn fetch_does_not_change_cwd_on_success() {
-        let _lock = FILE_LOCK.lock().unwrap();
         let before = env::current_dir().unwrap();
 
         // Set up a temporary local git repository compatible with shallow/filtered clone.

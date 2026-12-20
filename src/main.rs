@@ -33,8 +33,14 @@ struct Cli {
     #[arg(global=true, short, long)]
     singlethread: bool,
 
+    #[command(flatten)]
+    config: ConfigOptions,
+}
+
+#[derive(clap::Args)]
+struct ConfigOptions {
     /// Use .gitwire_local in the current directory instead of .gitwire
-    #[arg(global=true, short, long)]
+    #[arg(short, long)]
     local: bool,
 }
 
@@ -47,10 +53,10 @@ enum OutputFormat {
 #[derive(Subcommand)]
 enum Command {
     /// Synchronizes code depending on a file '.gitwire' definition.
-    Sync,
+    Sync(ConfigOptions),
 
     /// Checks if the synchronized code identical to the original.
-    Check,
+    Check(ConfigOptions),
 
     /// Directly synchronizes code depending on given arguments
     DirectSync {
@@ -69,19 +75,34 @@ enum Command {
     },
 
     /// Display configured targets
-    List,
+    List(ConfigOptions),
     /// Validate configuration without network access
-    Validate,
+    Validate(ConfigOptions),
     /// Resolve branch and tag revisions to commit hashes
-    Lock,
+    Lock(ConfigOptions),
     /// Refresh pinned revisions from their configured branch or tag
-    Update,
+    Update(ConfigOptions),
 }
 
 use common::{Target, Parsed};
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
+
+    let local = match &cli.command {
+        Command::Sync(options) | Command::Check(options) | Command::List(options)
+        | Command::Validate(options) | Command::Lock(options) | Command::Update(options) => {
+            cli.config.local || options.local
+        }
+        Command::DirectSync { .. } | Command::DirectCheck { .. } => {
+            if cli.config.local {
+                use clap::CommandFactory;
+                Cli::command().error(clap::error::ErrorKind::ArgumentConflict,
+                    "--local (-l) cannot be used with direct-sync or direct-check").exit();
+            }
+            false
+        }
+    };
 
     let json_mode = matches!(cli.format, OutputFormat::Json);
     common::output::set_json_mode(json_mode);
@@ -92,7 +113,7 @@ fn main() -> ExitCode {
         colored::control::set_override(false);
     }
 
-    let target = cli.target.or(cli.name);
+    let name = cli.target.or(cli.name);
 
     let mode = if cli.singlethread {
         common::sequence::Mode::Single
@@ -100,19 +121,19 @@ fn main() -> ExitCode {
         common::sequence::Mode::Parallel
     };
 
-    let target = if cli.local { Target::Local(target) } else { Target::Declared(target) };
+    let target = || if local { Target::Local(name.clone()) } else { Target::Declared(name.clone()) };
 
     let result = match cli.command {
-        Command::Sync => sync::sync(target, mode),
-        Command::Check => check::check(target, mode),
+        Command::Sync(_) => sync::sync(target(), mode),
+        Command::Check(_) => check::check(target(), mode),
         Command::DirectSync { url, rev, src, dst } =>
             sync::sync(Target::Direct(Parsed { name: None, dsc: None, mtd: None, track: None, url, rev, src, dst }), mode),
         Command::DirectCheck { url, rev, src, dst } =>
             check::check(Target::Direct(Parsed { name: None, dsc: None, mtd: None, track: None, url, rev, src, dst }), mode),
-        Command::List => return management::list(cli.local, json_mode),
-        Command::Validate => return management::validate(cli.local, json_mode),
-        Command::Lock => return management::revise(cli.local, false, json_mode),
-        Command::Update => return management::revise(cli.local, true, json_mode),
+        Command::List(_) => return management::list(local, name.as_deref(), json_mode),
+        Command::Validate(_) => return management::validate(local, name.as_deref(), json_mode),
+        Command::Lock(_) => return management::revise(local, name.as_deref(), false, json_mode),
+        Command::Update(_) => return management::revise(local, name.as_deref(), true, json_mode),
     };
 
     match result {
