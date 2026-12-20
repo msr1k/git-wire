@@ -143,6 +143,25 @@ or `error`) without progress output. For example:
 Colored output can be disabled with `--no-color` or by setting `NO_COLOR`.
 These options are available on all commands.
 
+### JSON output for scripts
+
+With `--format json`, a command writes one JSON value to stdout. Use the exit
+code and JSON fields when scripting. Help text and diagnostic prose may change.
+
+| Command or result | Exit code | JSON on stdout |
+| --- | --- | --- |
+| `sync`, `check`, or their `direct-*` equivalents succeed | 0 | `{"status":"success"}` |
+| `check` or `direct-check` finds differences | 1 | `{"status":"difference"}` |
+| `list` succeeds | 0 | Array of selected configuration entries |
+| `validate` succeeds | 0 | `{"status":"valid","items":1}` |
+| `lock` or `update` succeeds | 0 | `{"status":"updated","changed":1}` |
+| Command execution fails | 2 | `{"status":"error","message":"…"}` |
+
+`items` and `changed` are nonnegative integer counts. The error `message` is
+for display. Consumers should accept additional fields and any JSON whitespace
+or key order. Invalid CLI arguments are reported on stderr with exit code 2,
+including when `--format json` is supplied.
+
 Options for main commands
 ----
 
@@ -230,13 +249,21 @@ https://github.com/msr1k/git-wire/blob/main/.gitwire
 
 ## Changelog
 
-- v1.9.0-rc (2026/04/04)
+- v1.9.0 (2026/12/20)
 
-    - v1.7.0 bug fixed version
-    - Multi-threading performance improvements.
-        - Reuses other temporary clones to checking or syncing.  
-          (It minimizes the number of clone operations.)
-    - No changes in functionality.
+    - Added `list`, `validate`, `lock`, and `update` commands for inspecting,
+      validating, pinning, and updating configuration entries. These commands
+      support `--local` and selection by `--name` / `--target`.
+    - Added `--format json` for scripts and CI, plus `--no-color` / `NO_COLOR`
+      support. Exit codes are 0 for success, 1 for detected differences, and
+      2 for errors.
+    - Fixed parallel fetches by removing process-wide working directory changes.
+    - Treat leading `/` in source and destination paths as repository-relative;
+      reject empty paths, bare roots, and platform-specific path prefixes.
+    - Fixed `check` handling of missing source and destination directories.
+    - Reject `--local` on `direct-sync` and `direct-check` instead of silently
+      ignoring it.
+    - Corrected task completion messages and numbering.
 
 - v1.8.0 (2026/03/30)
 

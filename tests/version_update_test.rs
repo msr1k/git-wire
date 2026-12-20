@@ -15,7 +15,7 @@ fn version_matches_package_metadata() {
 fn changelog_preserves_release_order_and_local_option_history() {
     let readme = include_str!("../README.md");
     let mut remaining = readme;
-    for version in ["1.8.0", "1.7.0", "1.6.0", "1.5.0"] {
+    for version in ["1.9.0", "1.8.0", "1.7.0", "1.6.0", "1.5.0"] {
         remaining = remaining
             .split_once(&format!("\n- v{version} "))
             .unwrap_or_else(|| panic!("Missing or out of order: {version}"))

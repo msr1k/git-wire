@@ -59,6 +59,7 @@ fn list_and_validate_read_local_config_and_list_json_contains_configured_fields(
         String::from_utf8_lossy(&listed.stderr)
     );
     let entries: serde_json::Value = serde_json::from_slice(&listed.stdout).unwrap();
+    assert_eq!(entries.as_array().unwrap().len(), 1);
     assert_eq!(entries[0]["name"], "sample");
     assert_eq!(entries[0]["dsc"], "sample description");
     assert_eq!(entries[0]["rev"], "main");
@@ -161,7 +162,17 @@ fn cli_json(dir: &std::path::Path, args: &[&str], code: i32) -> serde_json::Valu
         .output()
         .unwrap();
     assert_eq!(output.status.code(), Some(code), "{args:?}: {output:?}");
-    serde_json::from_slice(&output.stdout).unwrap()
+    let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    if code == 2 {
+        assert_eq!(value["status"], "error", "{args:?}: {value}");
+        assert!(
+            value["message"]
+                .as_str()
+                .is_some_and(|s| !s.trim().is_empty()),
+            "{args:?}: {value}"
+        );
+    }
+    value
 }
 
 #[test]
@@ -194,7 +205,9 @@ fn hash_only_config_is_unchanged_even_if_remote_is_unavailable() {
     let file = dir.path().join(".gitwire_local");
     let before = std::fs::read(&file).unwrap();
     for command in ["lock", "update"] {
-        assert_eq!(cli_json(dir.path(), &[command, "--local"], 0)["changed"], 0);
+        let result = cli_json(dir.path(), &[command, "--local"], 0);
+        assert_eq!(result["status"], "updated");
+        assert_eq!(result["changed"].as_u64(), Some(0));
         assert_eq!(std::fs::read(&file).unwrap(), before);
     }
 }
@@ -231,7 +244,10 @@ fn parallel_check_reports_content_differences_and_runtime_errors() {
     });
     let config = dir.path().join(".gitwire_local");
     std::fs::write(&config, serde_json::to_vec(&entries).unwrap()).unwrap();
-    cli_json(dir.path(), &["sync", "--local"], 0);
+    assert_eq!(
+        cli_json(dir.path(), &["sync", "--local"], 0)["status"],
+        "success"
+    );
     let check = |code| cli_json(dir.path(), &["check", "--local"], code)["status"].clone();
     assert_eq!(check(0), "success");
     let file = dir.path().join("two/file");
@@ -275,19 +291,14 @@ fn subdirectory_uses_repository_config_and_local_flag_uses_current_directory() {
         vec!["check", "--local"],
         vec!["check", "--local", "--name", "missing"],
     ] {
-        assert!(cli_json(&nested, &args, 2)["message"]
-            .as_str()
-            .unwrap()
-            .contains("no .gitwire_local"));
+        cli_json(&nested, &args, 2);
     }
     local_config(&nested, repo.path(), "other");
     assert_eq!(cli_json(&nested, &["-l", "list"], 0)[0]["rev"], "other");
-    assert!(
-        cli_json(&nested, &["check", "--local", "--name", "missing"], 2)["message"]
-            .as_str()
-            .unwrap()
-            .contains("no items")
-    );
+    local_config(&nested, repo.path(), "main");
+    std::fs::create_dir(nested.join("vendor")).unwrap();
+    cli_json(&nested, &["sync", "--local", "--name", "missing"], 2);
+    assert!(!nested.join("vendor/src").exists());
 }
 
 #[test]
@@ -328,38 +339,17 @@ fn direct_commands_reject_local_before_or_after_the_command() {
                     .args(args)
                     .args([
                         "--url", "unused", "--rev", "main", "--src", "src", "--dst", "dst",
+                        "--format", "json",
                     ])
                     .output()
                     .unwrap();
                 assert_eq!(output.status.code(), Some(2), "{args:?}");
+                assert!(output.stdout.is_empty(), "{args:?}");
                 assert!(
                     String::from_utf8(output.stderr).unwrap().contains(flag),
                     "{args:?}"
                 );
             }
-        }
-    }
-}
-
-#[test]
-fn direct_commands_identify_each_missing_required_argument() {
-    for command in ["direct-sync", "direct-check"] {
-        let options = ["--url", "--rev", "--src", "--dst"];
-        for missing in options {
-            let mut cli = std::process::Command::new(BIN);
-            cli.arg(command);
-            for option in options {
-                if option != missing {
-                    cli.args([option, "value"]);
-                }
-            }
-            let result = cli.output().unwrap();
-            assert_eq!(result.status.code(), Some(2));
-            let stderr = String::from_utf8(result.stderr).unwrap();
-            assert!(
-                stderr.split("Usage:").next().unwrap().contains(missing),
-                "{stderr}"
-            );
         }
     }
 }

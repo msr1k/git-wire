@@ -175,3 +175,26 @@ fn verify_cli() {
     use clap::CommandFactory;
     Cli::command().debug_assert()
 }
+
+#[test]
+fn direct_commands_require_each_source_and_destination_argument() {
+    use clap::error::{ContextKind, ContextValue, ErrorKind};
+    let options = ["--url", "--rev", "--src", "--dst"];
+    for command in ["direct-sync", "direct-check"] {
+        for missing in options {
+            let mut args = vec!["git-wire", command];
+            for option in options {
+                if option != missing {
+                    args.extend([option, "value"]);
+                }
+            }
+            let err = Cli::try_parse_from(args).err().expect("expected a missing argument");
+            assert_eq!(err.kind(), ErrorKind::MissingRequiredArgument);
+            let Some(ContextValue::Strings(arguments)) = err.get(ContextKind::InvalidArg) else {
+                panic!("missing argument context for {command} {missing}");
+            };
+            assert_eq!(arguments.len(), 1);
+            assert_eq!(arguments[0].split_whitespace().next(), Some(missing));
+        }
+    }
+}
