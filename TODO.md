@@ -1,0 +1,57 @@
+# TODO (v1.9.0+)
+
+Planned features and improvements starting from the `v1.8.0` baseline.
+
+## High Priority Features
+
+- [ ] **`check --diff` and `sync --dry-run`**
+  - Show file content diffs (e.g., unified diff) in `git wire check --diff` instead of only listing missing, extra, and changed filenames (`src/check.rs`).
+  - Add `--dry-run` to `git wire sync` so users can preview files/directories to be removed or overwritten before modifying `dst` (`src/sync.rs`).
+
+- [ ] **`exclude` / `ignore` patterns**
+  - Add an optional `"exclude"` field (e.g., glob patterns like `["**/*.test.rs", "README.md"]`) to `.gitwire` entries.
+  - Skip matching paths during both `sync` and `check` to avoid importing unwanted files or flagging intentional local files.
+
+- [ ] **Management & verification commands (`list`, `validate`, revision pinning/update)**
+  - `list`: Display configured entries (`name`, `dsc`, `rev`, `src`, `dst`, `mtd`) from `.gitwire` / `.gitwire_local`.
+  - `validate`: Validate JSON syntax, unique `name` values, and path soundness without performing network access (useful as a CI pre-check).
+  - Revision pinning / update support (e.g., `lock` or `update`): Resolve branch/tag `rev` values to commit hashes and check/update them to balance reproducibility and tracking upstream changes.
+
+## Medium Priority Features
+
+- [ ] **Multiple target selection and explicit config file path**
+  - Allow specifying multiple targets via repeated `-n` / `-t` flags (or wildcard/glob matching) instead of a single exact `name`.
+  - Add `-f` / `--file <path>` to specify a config file other than root `.gitwire` or cwd `.gitwire_local`.
+
+- [ ] **Single-file support and `direct-*` parity**
+  - Support wiring individual files in addition to directories.
+  - Add `--mtd` to `direct-sync` and `direct-check` to match `.gitwire` capabilities (`src/main.rs`).
+  - Scope `--name`, `--target`, and `--local` to `sync`/`check` subcommands instead of declaring them `global = true` and silently ignoring them on `direct-*`.
+
+- [ ] **CI-friendly output and exit codes**
+  - Add machine-readable output (e.g., `--format json`) and color control (`--no-color` / `NO_COLOR` support).
+  - Distinguish diff detected (`Ok(false)`) from runtime errors (`Err(_)`) using separate exit codes (`src/main.rs` currently exits with `1` for both).
+
+## Bug Fixes & Code Improvements (v1.8.0 baseline)
+
+- [ ] **Remove process-wide `set_current_dir` in fetch (`src/common/fetch.rs`)**
+  - `fetch_target_to_tempdir` calls `std::env::set_current_dir(tempdir.path())`, which races across threads in parallel mode and leaves the process cwd changed on error. All `git` commands already accept `-C <path>`, so changing process cwd is unnecessary.
+
+- [ ] **Fix regex escaping and ref matching in `identify_commit_hash` (`src/common/fetch.rs`)**
+  - Escape `parsed.rev` with `regex::escape` before interpolating it into the regex.
+  - Prefer exact ref matching (`refs/heads/<rev>` / `refs/tags/<rev>`) over substring matching (`name.contains(&parsed.rev)`) to avoid unintended matches.
+
+- [ ] **Reject absolute paths in config validation (`src/common/parse.rs`)**
+  - `check_parsed_item_soundness` currently allows `Component::RootDir` and `Component::Prefix`. Because `PathBuf::join` replaces the base path when given an absolute path, misconfigured `.gitwire` entries can read, overwrite, or delete files outside the repository root.
+
+- [ ] **Make `sync` replacement safer / atomic (`src/sync.rs`)**
+  - `move_from_temp` removes `dst` (`fs_extra::remove_items`) before calling `fs_extra::move_items`. If `src` is missing or moving fails, `dst` is left deleted. Verify source existence and swap via a staging directory/rename where possible.
+
+- [ ] **Clean up `check` comparison (`src/check.rs`)**
+  - `compare_with_temp` currently invokes `FolderCompare::new` twice. Review whether a single pass can be used and ensure clean handling when `dst` does not exist yet.
+
+- [ ] **Minor output, warning, and test fixes**
+  - `src/common/sequence.rs`: Print a command-appropriate completion message instead of always printing `"All check tasks have done!"` (including for `sync`).
+  - `src/common/sequence.rs`: Align the 0-based `No.{i}` prefix in `parallel()` with the 1-based `({}/{})` counter.
+  - `src/common/parse/parse_test.rs`: Remove the unused `use crate::common::ErrorType::*;` import warning.
+  - `tests/version_update_test.rs`: `readme_changelog_v1_8_0_entry_appears_before_v1_5_0` fails while `README.md` retains the `v1.9.0-rc` entry mentioning `v1.7.0` above `v1.8.0`. Align version, changelog, and test expectations when preparing `v1.9.0`.
