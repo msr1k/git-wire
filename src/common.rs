@@ -1,3 +1,5 @@
+use std::path::{Component, Path, PathBuf};
+
 use serde::{Serialize, Deserialize};
 use folder_compare::Error;
 
@@ -59,6 +61,31 @@ pub enum Target {
     Direct(Parsed),
 }
 
+/// Joins `path` onto `base`, treating leading root slashes (e.g. `/src/common`)
+/// as relative to `base` rather than replacing `base`.
+pub fn join_repo_relative(base: &Path, path: &str) -> PathBuf {
+    let mut result = base.to_path_buf();
+    for component in Path::new(path).components() {
+        if !matches!(component, Component::RootDir) {
+            result.push(component);
+        }
+    }
+    result
+}
+
 pub mod parse;
 pub mod fetch;
 pub mod sequence;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn join_repo_relative_treats_leading_slashes_as_base_relative() {
+        let base = Path::new("/tmp/repo");
+        assert_eq!(join_repo_relative(base, "src/common"), PathBuf::from("/tmp/repo/src/common"));
+        assert_eq!(join_repo_relative(base, "/src/common"), PathBuf::from("/tmp/repo/src/common"));
+        assert_eq!(join_repo_relative(base, "///src/common"), PathBuf::from("/tmp/repo/src/common"));
+    }
+}

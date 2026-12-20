@@ -17,6 +17,12 @@ const DOTGIT_SRC_JSON: &str =
     r#"[{"url":"https://example.com","rev":"main","src":".git/hooks","dst":"dst"}]"#;
 const PARENT_DIR_SRC_JSON: &str =
     r#"[{"url":"https://example.com","rev":"main","src":"../outside","dst":"dst"}]"#;
+const ROOTED_SRC_DST_JSON: &str =
+    r#"[{"url":"https://example.com","rev":"main","src":"/src/common","dst":"/vendor/common"}]"#;
+const BARE_ROOT_SRC_JSON: &str =
+    r#"[{"url":"https://example.com","rev":"main","src":"/","dst":"dst"}]"#;
+const BARE_ROOT_DST_JSON: &str =
+    r#"[{"url":"https://example.com","rev":"main","src":"src","dst":"/"}]"#;
 const DUPLICATE_NAME_JSON: &str = concat!(
     r#"[{"name":"dup","url":"https://example.com","rev":"main","src":"a","dst":"b"},"#,
     r#"{"name":"dup","url":"https://example.com","rev":"main","src":"c","dst":"d"}]"#,
@@ -129,6 +135,75 @@ fn parse_gitwire_local_returns_soundness_error_when_src_contains_parent_dir() {
 
     // Then
     assert!(matches!(*result.unwrap_err(), DotGitWireFileSoundnessError));
+}
+
+#[test]
+fn parse_gitwire_local_accepts_leading_slash_paths() {
+    // Given: src and dst start with '/' (treated as repository-root-relative)
+    let _lock = FILE_LOCK.lock().unwrap();
+    let path = gitwire_local_path();
+    std::fs::write(&path, ROOTED_SRC_DST_JSON).unwrap();
+
+    // When
+    let result = parse_gitwire_local();
+    std::fs::remove_file(&path).ok();
+
+    // Then
+    let (_, items) = result.unwrap();
+    assert_eq!(items[0].src, "/src/common");
+    assert_eq!(items[0].dst, "/vendor/common");
+}
+
+#[test]
+fn parse_gitwire_local_returns_soundness_error_when_src_is_bare_root() {
+    // Given: src path is '/'
+    let _lock = FILE_LOCK.lock().unwrap();
+    let path = gitwire_local_path();
+    std::fs::write(&path, BARE_ROOT_SRC_JSON).unwrap();
+
+    // When
+    let result = parse_gitwire_local();
+    std::fs::remove_file(&path).ok();
+
+    // Then
+    assert!(matches!(*result.unwrap_err(), DotGitWireFileSoundnessError));
+}
+
+#[test]
+fn parse_gitwire_local_returns_soundness_error_when_dst_is_bare_root() {
+    // Given: dst path is '/'
+    let _lock = FILE_LOCK.lock().unwrap();
+    let path = gitwire_local_path();
+    std::fs::write(&path, BARE_ROOT_DST_JSON).unwrap();
+
+    // When
+    let result = parse_gitwire_local();
+    std::fs::remove_file(&path).ok();
+
+    // Then
+    assert!(matches!(*result.unwrap_err(), DotGitWireFileSoundnessError));
+}
+
+#[test]
+fn check_parsed_item_soundness_allows_rooted_subpaths_and_rejects_bare_or_empty() {
+    let make = |src: &str, dst: &str| Parsed {
+        name: None,
+        dsc: None,
+        url: "https://example.com/repo".to_string(),
+        rev: "main".to_string(),
+        src: src.to_string(),
+        dst: dst.to_string(),
+        mtd: None,
+    };
+
+    assert!(check_parsed_item_soundness(&make("src/common", "vendor/common")));
+    assert!(check_parsed_item_soundness(&make("/src/common", "vendor/common")));
+    assert!(check_parsed_item_soundness(&make("src/common", "/vendor/common")));
+    assert!(check_parsed_item_soundness(&make("/src/common", "/vendor/common")));
+    assert!(!check_parsed_item_soundness(&make("/", "dst")));
+    assert!(!check_parsed_item_soundness(&make("src", "/")));
+    assert!(!check_parsed_item_soundness(&make("", "dst")));
+    assert!(!check_parsed_item_soundness(&make("src", "")));
 }
 
 // --- error: duplicate names ---

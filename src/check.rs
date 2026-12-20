@@ -49,8 +49,8 @@ fn compare_with_temp(prefix: &str, parsed: &Parsed, root: &str, temp: &Path) -> 
     println!("  - {prefix}compare `src` and `dst`");
 
     let temp_root = temp;
-    let temp = temp.join(parsed.src.as_str());
-    let root = Path::new(root).join(parsed.dst.as_str());
+    let temp = common::join_repo_relative(temp, parsed.src.as_str());
+    let root = common::join_repo_relative(Path::new(root), parsed.dst.as_str());
 
     let fc1 = FolderCompare::new(&temp, &root, &vec![])
         .or_else(|e| Err(cause!(CheckDifferenceExecutionError(e))))?;
@@ -86,4 +86,37 @@ fn compare_with_temp(prefix: &str, parsed: &Parsed, root: &str, temp: &Path) -> 
     }
 
     Ok(result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn compare_with_temp_treats_leading_slash_as_repo_relative() {
+        let temp = TempDir::with_prefix("git-wire-check-temp-").unwrap();
+        let root = TempDir::with_prefix("git-wire-check-root-").unwrap();
+
+        let src_dir = temp.path().join("src");
+        let dst_dir = root.path().join("dst");
+        fs::create_dir_all(&src_dir).unwrap();
+        fs::create_dir_all(&dst_dir).unwrap();
+        fs::write(src_dir.join("hello.txt"), "hello").unwrap();
+        fs::write(dst_dir.join("hello.txt"), "hello").unwrap();
+
+        let parsed = Parsed {
+            name: None,
+            dsc: None,
+            url: "https://example.com/repo".to_string(),
+            rev: "main".to_string(),
+            src: "/src".to_string(),
+            dst: "/dst".to_string(),
+            mtd: None,
+        };
+
+        let root_str = root.path().to_str().unwrap();
+        let identical = compare_with_temp("", &parsed, root_str, temp.path()).unwrap();
+        assert!(identical);
+    }
 }

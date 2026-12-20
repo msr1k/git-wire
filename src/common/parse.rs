@@ -58,7 +58,7 @@ fn parse_dotgitwire_file(file: String) -> Result<Vec<Parsed>, Cause<ErrorType>> 
         .or_else(|e| Err(cause!(DotGitWireFileParseError, ".gitwire file format is wrong").src(e)))?;
 
     if parsed.iter().any(|item| !check_parsed_item_soundness(item)) {
-        Err(cause!(DotGitWireFileSoundnessError, ".gitwire file's `src` and `dst` must not include '.', '..', and '.git'."))?
+        Err(cause!(DotGitWireFileSoundnessError, ".gitwire file's `src` and `dst` must be non-empty paths within the repository and must not include '.', '..', '.git', or path prefixes."))?
     }
 
     let deduplicated_count = parsed.iter()
@@ -86,16 +86,24 @@ use std::ffi::OsStr;
 fn check_parsed_item_soundness(parsed: &Parsed) -> bool {
     let is_ok = |e: &Component| -> bool {
         match e {
-            Component::Prefix(_) => true,
+            Component::Prefix(_) => false,
             Component::RootDir => true,
             Component::Normal(name) => name.ne(&OsStr::new(".git")),
             Component::ParentDir => false,
             Component::CurDir => false
         }
     };
-    let src_result_ok = Path::new(&parsed.src).components().all(|p| is_ok(&p));
-    let dst_result_ok = Path::new(&parsed.dst).components().all(|p| is_ok(&p));
-    src_result_ok && dst_result_ok
+    let is_sound = |path_str: &str| -> bool {
+        let mut has_normal = false;
+        let all_ok = Path::new(path_str).components().all(|p| {
+            if matches!(p, Component::Normal(_)) {
+                has_normal = true;
+            }
+            is_ok(&p)
+        });
+        has_normal && all_ok
+    };
+    is_sound(&parsed.src) && is_sound(&parsed.dst)
 }
 
 #[cfg(test)]

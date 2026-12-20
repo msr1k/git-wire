@@ -41,8 +41,8 @@ Planned features and improvements starting from the `v1.8.0` baseline.
   - Escape `parsed.rev` with `regex::escape` before interpolating it into the regex.
   - Prefer exact ref matching (`refs/heads/<rev>` / `refs/tags/<rev>`) over substring matching (`name.contains(&parsed.rev)`) to avoid unintended matches.
 
-- [ ] **Reject absolute paths in config validation (`src/common/parse.rs`)**
-  - `check_parsed_item_soundness` currently allows `Component::RootDir` and `Component::Prefix`. Because `PathBuf::join` replaces the base path when given an absolute path, misconfigured `.gitwire` entries can read, overwrite, or delete files outside the repository root.
+- [x] **Treat leading `/` paths as repository-root-relative and reject prefixes / bare root (`src/common.rs`, `src/common/parse.rs`, `src/sync.rs`, `src/check.rs`)**
+  - Leading `/` paths (e.g., `/src/common`) are now normalized relative to the repo/temp root via `common::join_repo_relative` instead of letting `Path::join` discard the base path. `Component::Prefix`, bare `/`, and empty paths are rejected by `check_parsed_item_soundness`.
 
 - [ ] **Make `sync` replacement safer / atomic (`src/sync.rs`)**
   - `move_from_temp` removes `dst` (`fs_extra::remove_items`) before calling `fs_extra::move_items`. If `src` is missing or moving fails, `dst` is left deleted. Verify source existence and swap via a staging directory/rename where possible.

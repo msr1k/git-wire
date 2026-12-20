@@ -1,5 +1,4 @@
 use std::path::Path;
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use crate::common;
@@ -54,8 +53,8 @@ fn move_from_temp(
 ) -> Result<(), Cause<ErrorType>> {
     println!("  - {prefix}copy from `src` to `dst`");
 
-    let from = temp.join(parsed.src.as_str());
-    let to = PathBuf::from(root).join(parsed.dst.as_str());
+    let from = common::join_repo_relative(temp, parsed.src.as_str());
+    let to = common::join_repo_relative(Path::new(root), parsed.dst.as_str());
 
     let mut opt = fs_extra::dir::CopyOptions::new();
     opt.overwrite = true;
@@ -75,4 +74,36 @@ fn move_from_temp(
             Err(cause)
         })?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn move_from_temp_treats_leading_slash_as_repo_relative() {
+        let temp = TempDir::with_prefix("git-wire-sync-temp-").unwrap();
+        let root = TempDir::with_prefix("git-wire-sync-root-").unwrap();
+
+        let src_dir = temp.path().join("src");
+        fs::create_dir_all(&src_dir).unwrap();
+        fs::write(src_dir.join("hello.txt"), "hello").unwrap();
+
+        let parsed = Parsed {
+            name: None,
+            dsc: None,
+            url: "https://example.com/repo".to_string(),
+            rev: "main".to_string(),
+            src: "/src".to_string(),
+            dst: "/dst".to_string(),
+            mtd: None,
+        };
+
+        let root_str = root.path().to_str().unwrap();
+        move_from_temp("", &parsed, root_str, temp.path()).unwrap();
+
+        let copied = fs::read_to_string(root.path().join("dst/hello.txt")).unwrap();
+        assert_eq!(copied, "hello");
+    }
 }
