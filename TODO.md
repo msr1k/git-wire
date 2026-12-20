@@ -50,7 +50,7 @@ Planned features and improvements starting from the `v1.8.0` baseline.
 - [ ] **Clean up `check` comparison (`src/check.rs`)**
   - `compare_with_temp` currently invokes `FolderCompare::new` twice. Review whether a single pass can be used and ensure clean handling when `dst` does not exist yet.
 
-- [ ] **Minor output, warning, and test fixes**
+- [x] **Minor output, warning, and test fixes**
   - `src/common/sequence.rs`: Print a command-appropriate completion message instead of always printing `"All check tasks have done!"` (including for `sync`).
   - `src/common/sequence.rs`: Align the 0-based `No.{i}` prefix in `parallel()` with the 1-based `({}/{})` counter.
   - `src/common/parse/parse_test.rs`: Remove the unused `use crate::common::ErrorType::*;` import warning.

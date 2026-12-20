@@ -17,6 +17,10 @@ use crate::common::sequence::Operation;
 struct CheckOperation {}
 
 impl Operation for CheckOperation {
+    fn kind(&self) -> &'static str {
+        "check"
+    }
+
     fn operate(
         &self,
         prefix: &str,

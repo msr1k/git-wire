@@ -16,6 +16,10 @@ pub enum Mode {
 }
 
 pub trait Operation {
+    fn kind(&self) -> &'static str {
+        "task"
+    }
+
     fn operate(
         &self,
         prefix: &str,
@@ -92,7 +96,7 @@ fn single(
         }
         println!("");
     }
-    println!(">> All check tasks have done!\n");
+    println!(">> All {} tasks have done!\n", operation.kind());
     Ok(result)
 }
 
@@ -112,7 +116,7 @@ fn parallel(
                 let rootdir = rootdir.clone();
                 let operation = operation.clone();
                 move || -> Result<bool, Cause<ErrorType>> {
-                    let prefix = format!("No.{i} ");
+                    let prefix = format!("No.{} ", i + 1);
                     println!("{}", format!(">> {}({}/{}) started{}", prefix, i + 1, len, additional_message(&parsed)).blue());
                     let tempdir = common::fetch::fetch_target_to_tempdir(&prefix, &parsed)?;
                     let success = operation.operate(&prefix, &parsed, &rootdir, &tempdir)?;
@@ -128,7 +132,7 @@ fn parallel(
         }).collect();
         results.into_iter().map(|h| h.join().unwrap()).collect()
     });
-    println!("{}", format!(">> All check tasks have done!\n").blue());
+    println!("{}", format!(">> All {} tasks have done!\n", operation.kind()).blue());
 
     let result = if let Some(_) = results.iter().find(|r| matches!(r, Ok(false))) {
         Ok(false)

@@ -61,11 +61,11 @@ fn readme_changelog_v1_8_0_entry_appears_before_v1_5_0() {
     // Given: README.md at the repository root
     let readme = std::fs::read_to_string("README.md").expect("README.md must exist");
 
-    // Then: v1.6.0 appears before v1.5.0 in the file (newer entries first)
-    let pos_1_8_0 = readme.find("v1.8.0").expect("v1.6.0 must exist in README.md");
-    let pos_1_7_0 = readme.find("v1.7.0").expect("v1.6.0 must exist in README.md");
-    let pos_1_6_0 = readme.find("v1.6.0").expect("v1.6.0 must exist in README.md");
-    let pos_1_5_0 = readme.find("v1.5.0").expect("v1.5.0 must exist in README.md");
+    // Then: changelog entry headings appear in reverse chronological order
+    let pos_1_8_0 = readme.find("\n- v1.8.0").expect("v1.8.0 entry must exist in README.md");
+    let pos_1_7_0 = readme.find("\n- v1.7.0").expect("v1.7.0 entry must exist in README.md");
+    let pos_1_6_0 = readme.find("\n- v1.6.0").expect("v1.6.0 entry must exist in README.md");
+    let pos_1_5_0 = readme.find("\n- v1.5.0").expect("v1.5.0 entry must exist in README.md");
     assert!(
         pos_1_8_0 < pos_1_7_0,
         "v1.8.0 entry should appear before v1.7.0 in README.md Changelog"

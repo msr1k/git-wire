@@ -17,6 +17,10 @@ use crate::common::sequence::Operation;
 struct SyncOperation {}
 
 impl Operation for SyncOperation {
+    fn kind(&self) -> &'static str {
+        "sync"
+    }
+
     fn operate(
         &self,
         prefix: &str,
