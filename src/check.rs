@@ -58,6 +58,22 @@ fn compare_with_temp(prefix: &str, parsed: &Parsed, root: &str, temp: &Path) -> 
 
     use colored::*;
 
+    if temp.is_file() {
+        if !root.is_file() {
+            common::output::text(format_args!("    {prefix}! destination {:?} is not a file", root));
+            return Ok(false);
+        }
+        let source = std::fs::read(&temp)
+            .map_err(|e| cause!(CheckFileReadError).src(e))?;
+        let destination = std::fs::read(&root)
+            .map_err(|e| cause!(CheckFileReadError).src(e))?;
+        let identical = source == destination;
+        if !identical {
+            common::output::text(format_args!("    {prefix}! file {:?} is not identical to original", root));
+        }
+        return Ok(identical);
+    }
+
     if !temp.is_dir() {
         common::output::text(format_args!("{}", format!("    {prefix}! source path {:?} is not a directory", temp).red()));
         return Ok(false);

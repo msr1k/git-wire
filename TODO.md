@@ -23,10 +23,10 @@ Planned features and improvements starting from the `v1.8.0` baseline.
   - Allow specifying multiple targets via repeated `-n` / `-t` flags (or wildcard/glob matching) instead of a single exact `name`.
   - Add `-f` / `--file <path>` to specify a config file other than root `.gitwire` or cwd `.gitwire_local`.
 
-- [ ] **Single-file support and `direct-*` parity**
+- [x] **Single-file support and `direct-*` parity**
   - Support wiring individual files in addition to directories.
   - Add `--mtd` to `direct-sync` and `direct-check` to match `.gitwire` capabilities (`src/main.rs`).
-  - Scope `--name`, `--target`, and `--local` to `sync`/`check` subcommands instead of declaring them `global = true` and silently ignoring them on `direct-*`.
+  - Scope `--name`, `--target`, and `--local` to configuration commands (`sync`, `check`, `list`, `validate`, `lock`, `update`); reject them on `direct-*`, including before the subcommand.
 
 - [x] **CI-friendly output and exit codes**
   - Add machine-readable output (`--format json`) and color control (`--no-color` / `NO_COLOR` support).

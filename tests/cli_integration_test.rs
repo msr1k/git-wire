@@ -324,6 +324,9 @@ fn help_documents_commands_and_local_flags() {
         assert!(output.status.success());
         let help = String::from_utf8(output.stdout).unwrap();
         assert!(!help.contains("--local"));
+        assert!(!help.contains("--name"));
+        assert!(!help.contains("--target"));
+        assert!(help.contains("--mtd"));
         for option in ["--url", "--rev", "--src", "--dst"] {
             assert!(help.contains(option));
         }
@@ -392,5 +395,64 @@ fn management_commands_select_an_exact_name_and_preserve_other_entries() {
             "error"
         );
         assert_eq!(std::fs::read(&file).unwrap(), original);
+    }
+}
+
+#[test]
+fn single_files_sync_and_check_with_every_method_and_command_style() {
+    let repo = upstream();
+    for method in ["shallow", "shallow_no_sparse", "partial"] {
+        for direct in [false, true] {
+            let dir = temp_dir::TempDir::new().unwrap();
+            let url = repo.path().to_str().unwrap();
+            let config = serde_json::json!([{
+                "url":url, "rev":"main", "src":"src/file",
+                "dst":"nested/renamed", "mtd":method
+            }]);
+            std::fs::write(dir.path().join(".gitwire_local"), config.to_string()).unwrap();
+            let run = |check: bool, code| {
+                if direct {
+                    cli_json(dir.path(), &[
+                        if check { "direct-check" } else { "direct-sync" },
+                        "--url", url, "--rev", "main", "--src", "src/file",
+                        "--dst", "nested/renamed", "--mtd", method,
+                    ], code)
+                } else {
+                    cli_json(dir.path(), &[if check { "check" } else { "sync" }, "--local"], code)
+                }
+            };
+            run(true, 1);
+            run(false, 0);
+            let dest = dir.path().join("nested/renamed");
+            assert_eq!(std::fs::read(&dest).unwrap(), b"first");
+            run(true, 0);
+            std::fs::write(&dest, b"\0different\xff").unwrap();
+            run(true, 1);
+            run(false, 0);
+            run(true, 0);
+            std::fs::remove_file(&dest).unwrap();
+            std::fs::create_dir(&dest).unwrap();
+            std::fs::write(dest.join("keep"), "keep").unwrap();
+            run(true, 1);
+            run(false, 2);
+            assert_eq!(std::fs::read(dest.join("keep")).unwrap(), b"keep");
+        }
+    }
+}
+
+#[test]
+fn direct_commands_reject_target_selection_before_and_after_subcommand() {
+    for command in ["direct-sync", "direct-check"] {
+        for flag in ["--name", "-n", "--target", "-t"] {
+            for args in [vec![command, flag, "app"], vec![flag, "app", command]] {
+                let output = std::process::Command::new(BIN)
+                    .args(&args)
+                    .args(["--url", "unused", "--rev", "main", "--src", "src", "--dst", "dst"])
+                    .output().unwrap();
+                assert_eq!(output.status.code(), Some(2), "{args:?}");
+                assert!(output.stdout.is_empty());
+                assert!(String::from_utf8_lossy(&output.stderr).contains(flag));
+            }
+        }
     }
 }

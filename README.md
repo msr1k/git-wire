@@ -31,12 +31,21 @@ Create a file named `.gitwire` at the root of the repository with following JSON
   {
     "url": "url-of-the-repository",
     "rev": "revision (commit hash or branch name or tag name)",
-    "src": "source directory of the target repository",
-    "dst": "directory where to put the `src` on this repository"
+    "src": "source file or directory in the target repository",
+    "dst": "destination file or directory in this repository"
   },
   ...
 ]
 ```
+
+### src / dst: Source and destination paths
+
+`src` can name a directory or a single file in the source repository.
+`dst` specifies the destination path in this repository. For a file source,
+`dst` is the exact destination filename, which may differ from the source name.
+
+For example: `"src": "src/utils.rs", "dst": "vendor/utils.rs"`.
+All three checkout methods support directories and single files.
 
 ### name: Optional key to identify the item
 Optionally, you can define `"name"` which is the key to identify the item.
@@ -49,8 +58,8 @@ It can be used to narrow down the scope of the command into particular item.
     "name": "any string can be a name, it must be unique within a .gitwire file",
     "url": "url-of-the-repository",
     "rev": "revision (commit hash or branch name or tag name)",
-    "src": "source directory of the target repository",
-    "dst": "directory where to put the `src` on this repository"
+    "src": "source file or directory in the target repository",
+    "dst": "destination file or directory in this repository"
   },
   ...
 ]
@@ -65,8 +74,8 @@ Optionally, you can also define `"dsc"` to describe the item.
     "dsc": "a description of the item can be written here if you want",
     "url": "url-of-the-repository",
     "rev": "revision (commit hash or branch name or tag name)",
-    "src": "source directory of the target repository",
-    "dst": "directory where to put the `src` on this repository"
+    "src": "source file or directory in the target repository",
+    "dst": "destination file or directory in this repository"
   },
   ...
 ]
@@ -80,8 +89,8 @@ Optionally, you can select a method, `"shallow"`, `"shallow_no_sparse"`, and `"p
   {
     "url": "url-of-the-repository",
     "rev": "revision (commit hash or branch name or tag name)",
-    "src": "source directory of the target repository",
-    "dst": "directory where to put the `src` on this repository",
+    "src": "source file or directory in the target repository",
+    "dst": "destination file or directory in this repository",
     "mtd": "shallow/shallow_no_sparse/partial"
   },
   ...
@@ -121,7 +130,11 @@ Main Commands
 
 Sync sources depending on the definition of the `.gitwire`.
 
-Please note that it always clears the destination before sync started for each item.
+For a directory source, `sync` removes the existing destination and replaces
+it with the source directory.
+For a single-file source, it creates missing parent directories and overwrites
+an existing destination file. If `dst` is a directory, it returns an error
+without removing that directory.
 
     $ git wire sync
 
@@ -133,67 +146,10 @@ If there are some differences, this command reports each of them all,
 and returns with exit code 1, otherwise returns with 0.
 Runtime errors return exit code 2.
 
+For a single-file source, `check` compares file contents. Different contents,
+a missing destination, or a directory at `dst` is a difference (exit code 1).
+
     $ git wire check
-
-For CI, use `--format json` to emit one JSON result (`success`, `difference`,
-or `error`) without progress output. For example:
-
-    $ git wire check --format json
-
-Colored output can be disabled with `--no-color` or by setting `NO_COLOR`.
-These options are available on all commands.
-
-### JSON output for scripts
-
-With `--format json`, a command writes one JSON value to stdout. Use the exit
-code and JSON fields when scripting. Help text and diagnostic prose may change.
-
-| Command or result | Exit code | JSON on stdout |
-| --- | --- | --- |
-| `sync`, `check`, or their `direct-*` equivalents succeed | 0 | `{"status":"success"}` |
-| `check` or `direct-check` finds differences | 1 | `{"status":"difference"}` |
-| `list` succeeds | 0 | Array of selected configuration entries |
-| `validate` succeeds | 0 | `{"status":"valid","items":1}` |
-| `lock` or `update` succeeds | 0 | `{"status":"updated","changed":1}` |
-| Command execution fails | 2 | `{"status":"error","message":"…"}` |
-
-`items` and `changed` are nonnegative integer counts. The error `message` is
-for display. Consumers should accept additional fields and any JSON whitespace
-or key order. Invalid CLI arguments are reported on stderr with exit code 2,
-including when `--format json` is supplied.
-
-Options for main commands
-----
-
-### name
-
-`-n <name>` or `--name <name>` can be added for both command sync and check.
-
-When you add this option, command will be executed only for an item that has specified name.
-
-### target
-
-`-t <name>` or `--target <name>` can be added for both command sync and check.
-
-This option is mere alias of `--name` and `-n`.
-
-### singlethread
-
-If you set this, `-s` or `--singlethread`, commands work on single thread.
-
-Unless you specify this option, commands work on multiple threads.
-
-### local
-
-`-l` or `--local` selects the local configuration for `sync`, `check`,
-`list`, `validate`, `lock`, and `update`. Using it with `direct-sync` or
-`direct-check` is an argument error (exit code 2).
-
-When you add this option, the command reads `.gitwire_local` from the current
-working directory instead of reading `.gitwire` from the repository root.
-
-This is useful when you want to maintain a local override of the wire
-configuration without committing it to the repository.
 
 Other Commands
 --------
@@ -222,22 +178,84 @@ and change only the selected entry.
     $ git wire lock
     $ git wire update --name common
 
-### direct-sync
+### direct-sync / direct-check
 
-Almost same as `sync` but it is performed based on arguments given instead `.gitwire` definition.
+`direct-sync` synchronizes sources and `direct-check` checks for differences,
+with the same behavior and exit codes as `sync` and `check`. They take the
+source and destination from command-line arguments instead of a configuration file.
 
-    $ git wire direct-sync --help
+Both commands require `--url`, `--rev`, `--src`, and `--dst`. Their meanings
+match the corresponding `.gitwire` keys, including support for single files.
+The optional `--mtd` accepts `shallow`, `shallow_no_sparse`, or `partial`,
+with `shallow` as the default. See [About checkout methods](#about-checkout-methods)
+for details.
 
-The meaning of arguments are equivalent to the corresponding `.gitwire` JSON key-value.
+    $ git wire direct-sync --url <repository> --rev main --src src/utils.rs --dst vendor/utils.rs --mtd shallow
+    $ git wire direct-check --url <repository> --rev main --src src/utils.rs --dst vendor/utils.rs --mtd shallow
 
-### direct-check
+Use `git wire direct-sync --help` or `git wire direct-check --help` to see
+all available arguments.
 
-Almost same as `check` but it is performed based on arguments given instead `.gitwire` definition.
+Configuration options
+---------------------
 
-    $ git wire direct-check --help
+These options apply to `sync`, `check`, `list`, `validate`, `lock`, and `update`.
+They can appear before or after the subcommand. Using them with `direct-sync`
+or `direct-check` is an argument error (exit code 2).
 
-The meaning of arguments are equivalent to the corresponding `.gitwire` JSON key-value.
+### name
 
+`-n <name>` or `--name <name>` selects one entry by exact name.
+Without this option, all entries are selected.
+
+### target
+
+`-t <name>` or `--target <name>` is an alias of `--name` and `-n`.
+
+### local
+
+`-l` or `--local` reads `.gitwire_local` from the current
+working directory instead of reading `.gitwire` from the repository root.
+
+This is useful when you want to maintain a local override of the wire
+configuration without committing it to the repository.
+
+Execution and output options
+----------------------------
+
+### singlethread
+
+`-s` or `--singlethread` runs `sync`, `check`, `direct-sync`, and `direct-check`
+sequentially. By default, these commands process entries in parallel.
+
+### Output format and color
+
+For CI, use `--format json` to emit one JSON result without progress output.
+For example, `check` reports `success`, `difference`, or `error`:
+
+    $ git wire check --format json
+
+Colored output can be disabled with `--no-color` or by setting `NO_COLOR`.
+These options are available on all commands.
+
+### JSON output for scripts
+
+With `--format json`, a command writes one JSON value to stdout. Use the exit
+code and JSON fields when scripting. Help text and diagnostic prose may change.
+
+| Command or result | Exit code | JSON on stdout |
+| --- | --- | --- |
+| `sync`, `check`, or their `direct-*` equivalents succeed | 0 | `{"status":"success"}` |
+| `check` or `direct-check` finds differences | 1 | `{"status":"difference"}` |
+| `list` succeeds | 0 | Array of selected configuration entries |
+| `validate` succeeds | 0 | `{"status":"valid","items":1}` |
+| `lock` or `update` succeeds | 0 | `{"status":"updated","changed":1}` |
+| Command execution fails | 2 | `{"status":"error","message":"…"}` |
+
+`items` and `changed` are nonnegative integer counts. The error `message` is
+for display. Consumers should accept additional fields and any JSON whitespace
+or key order. Invalid CLI arguments are reported on stderr with exit code 2,
+including when `--format json` is supplied.
 
 A sample .gitwire
 -----------------
