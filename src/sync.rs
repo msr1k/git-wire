@@ -60,8 +60,21 @@ fn move_from_temp(
     let from = common::join_repo_relative(temp, parsed.src.as_str());
     let to = common::join_repo_relative(Path::new(root), parsed.dst.as_str());
 
+    if from.is_file() {
+        if to.is_dir() {
+            return Err(cause!(MoveFromTempToDestError).msg(format!("Destination is a directory: {:?}", to)));
+        }
+        if let Some(parent) = to.parent() {
+            std::fs::create_dir_all(parent)
+                .map_err(|e| cause!(MoveFromTempToDestError).src(e))?;
+        }
+        std::fs::copy(&from, &to)
+            .map_err(|e| cause!(MoveFromTempToDestError).src(e))?;
+        return Ok(());
+    }
+
     if !from.is_dir() {
-        return Err(cause!(MoveFromTempToDestError).msg(format!("Source is not a directory: {:?}", from)));
+        return Err(cause!(MoveFromTempToDestError).msg(format!("Source is not a file or directory: {:?}", from)));
     }
 
     let mut opt = fs_extra::dir::CopyOptions::new();

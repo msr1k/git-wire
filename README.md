@@ -72,6 +72,18 @@ Optionally, you can also define `"dsc"` to describe the item.
 ]
 ```
 
+### Single files
+
+`src` can name a single file as well as a directory. For a file source, `dst`
+is the exact destination filename (it may differ from the source filename).
+`sync` creates missing parent directories and overwrites an existing file.
+An existing directory at `dst` is an error and is left intact.
+`check` compares file contents; a missing destination, a directory at `dst`,
+or different contents yields exit code 1.
+
+For example: `"src": "src/utils.rs", "dst": "vendor/utils.rs"`.
+All three checkout methods support single files.
+
 ### mtd: Optional key to specify checkout method
 Optionally, you can select a method, `"shallow"`, `"shallow_no_sparse"`, and `"partial"` to checkout src like below.
 
@@ -167,15 +179,18 @@ Options for main commands
 
 ### name
 
-`-n <name>` or `--name <name>` can be added for both command sync and check.
+`-n <name>` or `--name <name>` selects an entry for `sync`, `check`,
+`list`, `validate`, `lock`, and `update`.
 
 When you add this option, command will be executed only for an item that has specified name.
 
 ### target
 
-`-t <name>` or `--target <name>` can be added for both command sync and check.
+`-t <name>` or `--target <name>` works with the same configuration commands.
 
-This option is mere alias of `--name` and `-n`.
+This option is an alias of `--name` and `-n`.
+Both selection options are rejected by `direct-sync` and `direct-check`,
+whether supplied before or after the subcommand.
 
 ### singlethread
 
@@ -223,6 +238,13 @@ and change only the selected entry.
     $ git wire update --name common
 
 ### direct-sync
+
+Both `direct-sync` and `direct-check` accept `--mtd shallow`,
+`--mtd shallow_no_sparse`, or `--mtd partial`, with `shallow` as the default.
+They support directory and single-file sources. For example:
+
+    $ git wire direct-sync --url <repository> --rev main --src src/utils.rs --dst vendor/utils.rs --mtd shallow
+
 
 Almost same as `sync` but it is performed based on arguments given instead `.gitwire` definition.
 

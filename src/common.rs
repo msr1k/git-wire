@@ -25,13 +25,15 @@ pub enum ErrorType {
     #[allow(dead_code)]
     CheckDifferenceExecutionError(Error),
     CheckDifferenceStringReplaceError,
+    CheckFileReadError,
     GitLsRemoteCommandError,
     GitLsRemoteCommandExitStatusError,
     GitLsRemoteCommandStdoutDecodeError,
     GitLsRemoteCommandStdoutRegexError,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone, clap::ValueEnum)]
+#[value(rename_all = "snake_case")]
 pub enum Method {
     #[serde(rename = "shallow")]
     Shallow,
