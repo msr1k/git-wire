@@ -53,13 +53,23 @@ enum OutputFormat {
 #[derive(Subcommand)]
 enum Command {
     /// Synchronizes code depending on a file '.gitwire' definition.
-    Sync(ConfigOptions),
+    Sync {
+        #[command(flatten)] config: ConfigOptions,
+        /// Preview destination changes without writing them
+        #[arg(long)] dry_run: bool,
+    },
 
     /// Checks if the synchronized code identical to the original.
-    Check(ConfigOptions),
+    Check {
+        #[command(flatten)] config: ConfigOptions,
+        /// Show unified diffs from destination to source
+        #[arg(long)] diff: bool,
+    },
 
     /// Directly synchronizes code depending on given arguments
     DirectSync {
+        /// Preview destination changes without writing them
+        #[arg(long)] dry_run: bool,
         #[arg(long)] url: String,
         #[arg(long)] rev: String,
         #[arg(long)] src: String,
@@ -70,6 +80,8 @@ enum Command {
 
     /// Directly checks if the code is identical to the code led by given arguments.
     DirectCheck {
+        /// Show unified diffs from destination to source
+        #[arg(long)] diff: bool,
         #[arg(long)] url: String,
         #[arg(long)] rev: String,
         #[arg(long)] src: String,
@@ -94,7 +106,7 @@ fn main() -> ExitCode {
     let cli = Cli::parse();
 
     let (local, name) = match &cli.command {
-        Command::Sync(options) | Command::Check(options) | Command::List(options)
+        Command::Sync { config: options, .. } | Command::Check { config: options, .. } | Command::List(options)
         | Command::Validate(options) | Command::Lock(options) | Command::Update(options) => {
             (cli.config.local || options.local,
              options.target.clone().or(options.name.clone())
@@ -127,23 +139,39 @@ fn main() -> ExitCode {
 
     let target = || if local { Target::Local(name.clone()) } else { Target::Declared(name.clone()) };
 
+    let preview_enabled = matches!(&cli.command,
+        Command::Sync { dry_run: true, .. } | Command::DirectSync { dry_run: true, .. }
+        | Command::Check { diff: true, .. } | Command::DirectCheck { diff: true, .. });
+    let reports = common::preview::Reports::default();
     let result = match cli.command {
-        Command::Sync(_) => sync::sync(target(), mode),
-        Command::Check(_) => check::check(target(), mode),
-        Command::DirectSync { url, rev, src, dst, mtd } =>
-            sync::sync(Target::Direct(Parsed { name: None, dsc: None, mtd, track: None, url, rev, src, dst }), mode),
-        Command::DirectCheck { url, rev, src, dst, mtd } =>
-            check::check(Target::Direct(Parsed { name: None, dsc: None, mtd, track: None, url, rev, src, dst }), mode),
+        Command::Sync { dry_run, .. } => sync::sync(target(), mode, dry_run, reports.clone()),
+        Command::Check { diff, .. } => check::check(target(), mode, diff, reports.clone()),
+        Command::DirectSync { url, rev, src, dst, mtd, dry_run } =>
+            sync::sync(Target::Direct(Parsed { name: None, dsc: None, mtd, track: None, url, rev, src, dst }), mode, dry_run, reports.clone()),
+        Command::DirectCheck { url, rev, src, dst, mtd, diff } =>
+            check::check(Target::Direct(Parsed { name: None, dsc: None, mtd, track: None, url, rev, src, dst }), mode, diff, reports.clone()),
         Command::List(_) => return management::list(local, name.as_deref(), json_mode),
         Command::Validate(_) => return management::validate(local, name.as_deref(), json_mode),
         Command::Lock(_) => return management::revise(local, name.as_deref(), false, json_mode),
         Command::Update(_) => return management::revise(local, name.as_deref(), true, json_mode),
     };
 
+    let mut reports = reports.lock().unwrap();
+    reports.sort_by(|a, b| (&a.dst, &a.src, &a.name).cmp(&(&b.dst, &b.src, &b.name)));
+    if !json_mode {
+        for report in reports.iter() { report.print(); }
+    }
+    let print_json = |mut value: serde_json::Value| {
+        if preview_enabled {
+            value["previews"] = serde_json::to_value(&*reports).unwrap();
+        }
+        println!("{value}");
+    };
+
     match result {
         Ok(true) => {
             if json_mode {
-                println!("{}", serde_json::json!({ "status": "success" }));
+                print_json(serde_json::json!({ "status": "success" }));
             } else {
                 use colored::*;
                 println!("{}", "Success".green().bold());
@@ -152,7 +180,7 @@ fn main() -> ExitCode {
         }
         Ok(false) => {
             if json_mode {
-                println!("{}", serde_json::json!({ "status": "difference" }));
+                print_json(serde_json::json!({ "status": "difference" }));
             } else {
                 use colored::*;
                 println!("{}", "Failure".red().bold());
@@ -161,7 +189,7 @@ fn main() -> ExitCode {
         }
         Err(e) => {
             if json_mode {
-                println!("{}", serde_json::json!({
+                print_json(serde_json::json!({
                     "status": "error",
                     "message": e.to_string()
                 }));
@@ -213,7 +241,7 @@ fn configuration_options_work_before_and_after_each_config_command() {
             ] {
                 let cli = Cli::try_parse_from(&args).unwrap();
                 let options = match &cli.command {
-                    Command::Sync(o) | Command::Check(o) | Command::List(o)
+                    Command::Sync { config: o, .. } | Command::Check { config: o, .. } | Command::List(o)
                     | Command::Validate(o) | Command::Lock(o) | Command::Update(o) => o,
                     _ => unreachable!(),
                 };

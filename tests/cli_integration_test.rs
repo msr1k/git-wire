@@ -456,3 +456,217 @@ fn direct_commands_reject_target_selection_before_and_after_subcommand() {
         }
     }
 }
+
+// Snapshot names and bytes to prove previews never alter the destination or config.
+fn tree_contents(root: &std::path::Path) -> std::collections::BTreeMap<std::path::PathBuf, Vec<u8>> {
+    fn walk(root: &std::path::Path, dir: &std::path::Path,
+        entries: &mut std::collections::BTreeMap<std::path::PathBuf, Vec<u8>>) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                entries.insert(path.strip_prefix(root).unwrap().to_path_buf(), Vec::new());
+                walk(root, &path, entries);
+            } else {
+                entries.insert(path.strip_prefix(root).unwrap().to_path_buf(), std::fs::read(&path).unwrap());
+            }
+        }
+    }
+    let mut entries = std::collections::BTreeMap::new();
+    walk(root, root, &mut entries);
+    entries
+}
+
+#[test]
+fn check_diff_reports_changed_added_removed_and_binary_files_without_writes() {
+    let repo = upstream();
+    std::fs::write(repo.path().join("src/added"), "new line\n").unwrap();
+    std::fs::write(repo.path().join("src/binary"), b"\0new\xff").unwrap();
+    run_git(repo.path(), &["add", "."]);
+    run_git(repo.path(), &["commit", "-m", "add files"]);
+    let dir = temp_dir::TempDir::new().unwrap();
+    local_config(dir.path(), repo.path(), "main");
+    let dest = dir.path().join("vendor/src");
+    std::fs::create_dir_all(&dest).unwrap();
+    std::fs::write(dest.join("file"), "old line\n").unwrap();
+    std::fs::write(dest.join("extra"), "remove line\n").unwrap();
+    std::fs::write(dest.join("binary"), b"\0old\xff").unwrap();
+    let before = tree_contents(dir.path());
+    let regular = cli_json(dir.path(), &["check", "--local"], 1);
+    assert!(regular.get("previews").is_none());
+    let result = cli_json(dir.path(), &["check", "--local", "--diff"], 1);
+    let diff = result["previews"][0]["diff"].as_str().unwrap();
+    for expected in ["@@", "-old line", "+first", "+new line", "-remove line", "Binary files", "before/target/file", "after/target/file"] {
+        assert!(diff.contains(expected), "missing {expected}: {diff}");
+    }
+    assert!(!diff.contains("git-wire-"));
+    let output = std::process::Command::new(BIN).current_dir(dir.path())
+        .args(["check", "--local", "--diff", "--no-color"]).output().unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(text.contains(diff));
+    assert!(!text.contains('\u{1b}'));
+    assert_eq!(tree_contents(dir.path()), before);
+    cli_json(dir.path(), &["sync", "--local"], 0);
+    let equal = cli_json(dir.path(), &["check", "--local", "--diff"], 0);
+    assert_eq!(equal["previews"][0]["diff"], "");
+}
+
+#[test]
+fn direct_previews_handle_single_files_missing_destinations_and_type_conflicts() {
+    let repo = upstream();
+    let dir = temp_dir::TempDir::new().unwrap();
+    let run = |command, option, code| cli_json(dir.path(), &[
+        command, "--url", repo.path().to_str().unwrap(), "--rev", "main",
+        "--src", "src/file", "--dst", "nested/file", option,
+    ], code);
+    let initial = tree_contents(dir.path());
+    let plan = run("direct-sync", "--dry-run", 0);
+    assert_eq!(plan["previews"][0]["actions"][0]["action"], "create_directory");
+    assert_eq!(plan["previews"][0]["actions"][1]["action"], "create_file");
+    let missing = run("direct-check", "--diff", 1);
+    assert!(missing["previews"][0]["diff"].as_str().unwrap().contains("+first"));
+    assert_eq!(tree_contents(dir.path()), initial);
+    std::fs::create_dir(dir.path().join("nested")).unwrap();
+    std::fs::write(dir.path().join("nested/file"), "old\n").unwrap();
+    let before = tree_contents(dir.path());
+    let plan = run("direct-sync", "--dry-run", 0);
+    assert_eq!(plan["previews"][0]["actions"][0]["action"], "overwrite");
+    let diff = run("direct-check", "--diff", 1);
+    assert!(diff["previews"][0]["diff"].as_str().unwrap().contains("-old"));
+    assert_eq!(tree_contents(dir.path()), before);
+    std::fs::remove_file(dir.path().join("nested/file")).unwrap();
+    std::fs::create_dir(dir.path().join("nested/file")).unwrap();
+    std::fs::write(dir.path().join("nested/file/keep"), "keep\n").unwrap();
+    let before = tree_contents(dir.path());
+    run("direct-sync", "--dry-run", 2);
+    let conflict = run("direct-check", "--diff", 1);
+    let diff = conflict["previews"][0]["diff"].as_str().unwrap();
+    assert!(diff.contains("-keep") && diff.contains("+first"));
+    assert_eq!(tree_contents(dir.path()), before);
+}
+
+#[test]
+fn dry_run_lists_directory_replacement_and_preserves_every_file() {
+    let repo = upstream();
+    let dir = temp_dir::TempDir::new().unwrap();
+    local_config(dir.path(), repo.path(), "main");
+    let dest = dir.path().join("vendor/src");
+    std::fs::create_dir_all(dest.join("extra-dir")).unwrap();
+    std::fs::write(dest.join("file"), "old\n").unwrap();
+    std::fs::write(dest.join("extra-dir/local"), "keep\n").unwrap();
+    let before = tree_contents(dir.path());
+    let result = cli_json(dir.path(), &["sync", "--local", "--dry-run"], 0);
+    let actions = result["previews"][0]["actions"].as_array().unwrap();
+    let contains = |action, path: &std::path::Path| actions.iter()
+        .any(|a| a["action"] == action && a["path"] == path.canonicalize().unwrap().to_str().unwrap());
+    assert!(contains("remove", &dest.join("extra-dir/local")), "destination: {dest:?}; actions: {actions:?}");
+    assert!(contains("remove", &dest.join("file")));
+    assert!(contains("remove", &dest));
+    assert!(contains("create_directory", &dest));
+    assert!(contains("create_file", &dest.join("file")));
+    let text = std::process::Command::new(BIN).current_dir(dir.path())
+        .args(["sync", "--local", "--dry-run", "--no-color"]).output().unwrap();
+    assert!(text.status.success());
+    assert!(String::from_utf8(text.stdout).unwrap().contains("remove "));
+    assert_eq!(tree_contents(dir.path()), before);
+    // Unavailable upstreams remain errors, without destination changes.
+    local_config(dir.path(), &dir.path().join("missing-repo"), "main");
+    let before = tree_contents(dir.path());
+    cli_json(dir.path(), &["sync", "--local", "--dry-run"], 2);
+    assert_eq!(tree_contents(dir.path()), before);
+}
+
+#[test]
+fn previews_respect_target_selection_and_have_stable_parallel_order() {
+    let repo = upstream();
+    let dir = temp_dir::TempDir::new().unwrap();
+    let entries: Vec<_> = ["z", "a"].into_iter().map(|name| serde_json::json!({
+        "name": name, "url": repo.path(), "rev":"main", "src":"src/file", "dst":name
+    })).collect();
+    std::fs::write(dir.path().join(".gitwire_local"), serde_json::to_vec(&entries).unwrap()).unwrap();
+    let before = tree_contents(dir.path());
+    for (command, flag, code) in [("sync", "--dry-run", 0), ("check", "--diff", 1)] {
+        let all = cli_json(dir.path(), &[command, "--local", flag], code);
+        assert_eq!(all["previews"][0]["name"], "a");
+        assert_eq!(all["previews"][1]["name"], "z");
+        let selected = cli_json(dir.path(), &[command, "--local", flag, "--name", "z", "--singlethread"], code);
+        assert_eq!(selected["previews"].as_array().unwrap().len(), 1);
+        assert_eq!(selected["previews"][0]["name"], "z");
+    }
+    assert_eq!(tree_contents(dir.path()), before);
+}
+
+#[test]
+fn preview_flags_are_scoped_to_their_operations() {
+    for (command, valid, invalid) in [
+        ("sync", "--dry-run", "--diff"), ("check", "--diff", "--dry-run"),
+        ("direct-sync", "--dry-run", "--diff"), ("direct-check", "--diff", "--dry-run"),
+    ] {
+        let output = std::process::Command::new(BIN).args([command, "--help"]).output().unwrap();
+        assert!(output.status.success());
+        let help = String::from_utf8(output.stdout).unwrap();
+        assert!(help.contains(valid));
+        assert!(!help.contains(invalid));
+        let output = std::process::Command::new(BIN).args([command, invalid]).output().unwrap();
+        assert_eq!(output.status.code(), Some(2));
+    }
+    for command in ["list", "validate", "lock", "update"] {
+        for flag in ["--diff", "--dry-run"] {
+            let output = std::process::Command::new(BIN).args([command, flag]).output().unwrap();
+            assert_eq!(output.status.code(), Some(2));
+        }
+    }
+}
+
+#[test]
+fn directory_dry_run_previews_missing_parents_and_rejects_invalid_paths() {
+    let repo = upstream();
+    let dir = temp_dir::TempDir::new().unwrap();
+    local_config(dir.path(), repo.path(), "main");
+    let before = tree_contents(dir.path());
+    let result = cli_json(dir.path(), &["sync", "--local", "--dry-run"], 0);
+    let actions = result["previews"][0]["actions"].as_array().unwrap();
+    let parent = dir.path().canonicalize().unwrap().join("vendor");
+    assert_eq!(actions[0]["action"], "create_directory");
+    assert_eq!(actions[0]["path"], parent.to_str().unwrap());
+    assert_eq!(tree_contents(dir.path()), before);
+    cli_json(dir.path(), &["sync", "--local"], 0);
+    assert_eq!(std::fs::read(dir.path().join("vendor/src/file")).unwrap(), b"first");
+    std::fs::remove_dir_all(dir.path().join("vendor")).unwrap();
+    std::fs::write(dir.path().join("vendor"), "blocking parent").unwrap();
+    let before = tree_contents(dir.path());
+    cli_json(dir.path(), &["sync", "--local", "--dry-run"], 2);
+    assert_eq!(tree_contents(dir.path()), before);
+    let config = serde_json::json!([{
+        "url":repo.path(), "rev":"main", "src":"missing", "dst":"vendor",
+        "mtd":"shallow_no_sparse"
+    }]);
+    std::fs::write(dir.path().join(".gitwire_local"), config.to_string()).unwrap();
+    let before = tree_contents(dir.path());
+    cli_json(dir.path(), &["sync", "--local", "--dry-run"], 2);
+    assert_eq!(tree_contents(dir.path()), before);
+}
+
+#[cfg(unix)]
+#[test]
+fn directory_dry_run_matches_sync_for_source_symlinks() {
+    let repo = upstream();
+    std::fs::create_dir(repo.path().join("shared")).unwrap();
+    std::fs::write(repo.path().join("shared/value"), "linked content").unwrap();
+    std::os::unix::fs::symlink("../shared", repo.path().join("src/link")).unwrap();
+    run_git(repo.path(), &["add", "."]);
+    run_git(repo.path(), &["commit", "-m", "add directory link"]);
+    let dir = temp_dir::TempDir::new().unwrap();
+    let args = ["direct-sync", "--url", repo.path().to_str().unwrap(), "--rev", "main",
+        "--src", "src", "--dst", "dest", "--mtd", "shallow_no_sparse"];
+    let before = tree_contents(dir.path());
+    let mut preview_args = args.to_vec();
+    preview_args.push("--dry-run");
+    let result = cli_json(dir.path(), &preview_args, 0);
+    let actions = result["previews"][0]["actions"].as_array().unwrap();
+    assert!(actions.iter().any(|a| a["action"] == "create_file"
+        && a["path"].as_str().unwrap().ends_with("/dest/link/value")));
+    assert_eq!(tree_contents(dir.path()), before);
+    cli_json(dir.path(), &args, 0);
+    assert_eq!(std::fs::read(dir.path().join("dest/link/value")).unwrap(), b"linked content");
+}

@@ -26,6 +26,7 @@ pub enum ErrorType {
     CheckDifferenceExecutionError(Error),
     CheckDifferenceStringReplaceError,
     CheckFileReadError,
+    PreviewError,
     GitLsRemoteCommandError,
     GitLsRemoteCommandExitStatusError,
     GitLsRemoteCommandStdoutDecodeError,
@@ -81,6 +82,7 @@ pub mod parse;
 pub mod fetch;
 pub mod sequence;
 pub mod output;
+pub mod preview;
 
 #[cfg(test)]
 mod tests {

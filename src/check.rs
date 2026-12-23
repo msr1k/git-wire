@@ -13,8 +13,10 @@ use crate::common::ErrorType;
 use crate::common::ErrorType::*;
 use crate::common::sequence::Operation;
 
-#[derive(Debug)]
-struct CheckOperation {}
+struct CheckOperation {
+    diff: bool,
+    reports: common::preview::Reports,
+}
 
 impl Operation for CheckOperation {
     fn kind(&self) -> &'static str {
@@ -28,19 +30,30 @@ impl Operation for CheckOperation {
         rootdir: &String,
         tempdir: &TempDir,
     ) -> Result<bool, Cause<ErrorType>> {
-        compare_with_temp(
+        let identical = compare_with_temp(
             prefix,
             parsed,
             rootdir,
             tempdir.path(),
-        )
+        )?;
+        if self.diff {
+            let mut report = common::preview::Preview::new(parsed);
+            report.diff = Some(if identical { String::new() } else {
+                common::preview::unified_diff(
+                    &common::join_repo_relative(tempdir.path(), &parsed.src),
+                    &common::join_repo_relative(Path::new(rootdir), &parsed.dst),
+                )?
+            });
+            self.reports.lock().unwrap().push(report);
+        }
+        Ok(identical)
     }
 }
 
 
-pub fn check(target: Target, mode: common::sequence::Mode) -> Result<bool, Cause<ErrorType>> {
+pub fn check(target: Target, mode: common::sequence::Mode, diff: bool, reports: common::preview::Reports) -> Result<bool, Cause<ErrorType>> {
     common::output::text(format_args!("git-wire check started\n"));
-    let operation = Arc::new(CheckOperation {});
+    let operation = Arc::new(CheckOperation { diff, reports });
     let result = common::sequence::sequence(
         target,
         operation,
