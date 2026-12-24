@@ -45,10 +45,10 @@ Planned features and improvements starting from the `v1.8.0` baseline.
   - Leading `/` paths (e.g., `/src/common`) are now normalized relative to the repo/temp root via `common::join_repo_relative` instead of letting `Path::join` discard the base path. `Component::Prefix`, bare `/`, and empty paths are rejected by `check_parsed_item_soundness`.
 
 - [ ] **Make `sync` replacement safer / atomic (`src/sync.rs`)**
-  - `move_from_temp` removes `dst` (`fs_extra::remove_items`) before calling `fs_extra::move_items`. If `src` is missing or moving fails, `dst` is left deleted. Verify source existence and swap via a staging directory/rename where possible.
+  - `SyncPlan` validates source traversal and protected-path conflicts before modifying `dst`, but removal and copying are still not atomic. A copy failure can leave a partially updated destination. Use a staging directory/rename where possible.
 
 - [x] **Handle missing directories in `check` (`src/check.rs`)**
-  - Check that both source and destination directories exist before comparing. `FolderCompare::new` silently skips walk errors, so without this check an empty source and a missing destination could be reported as identical. Two comparisons remain necessary because `FolderCompare::new` only walks its first directory.
+  - Check that both source and destination directories exist before comparing, so an empty source and a missing destination are not reported as identical. Shared tree traversal now propagates walk errors and compares included paths on both sides.
 
 - [x] **Minor output, warning, and test fixes**
   - `src/common/sequence.rs`: Print a command-appropriate completion message instead of always printing `"All check tasks have done!"` (including for `sync`).

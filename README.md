@@ -101,9 +101,17 @@ Omitting `exclude` or using `[]` keeps the default behavior.
 `sync` skips excluded source paths and preserves excluded destination paths,
 including local files absent upstream. It still removes non-excluded stale paths.
 A directory containing excluded files cannot be replaced with a file; this is
-reported before any changes to that entry. `sync --dry-run` lists the same planned
-changes without touching the destination. `check` and `check --diff` ignore
+reported before any changes to that entry. For a non-excluded single-file entry,
+a directory at `dst` always causes an error. `sync --dry-run` lists the same
+planned changes without touching the destination. `check` and `check --diff` ignore
 excluded paths on both sides. `validate` rejects malformed patterns.
+
+Source symlinks are followed and their contents are copied. Patterns match the
+logical paths through those links. Missing source link targets and directory
+link cycles cause `sync` and its dry-run to fail before changing the destination,
+unless those paths are excluded. Destination links are removed as links when
+replacing them; their target contents are not modified. `check` compares file
+contents, ignoring executable-bit differences, with or without exclusions.
 
 ### mtd: Optional key to specify checkout method
 Optionally, you can select a method, `"shallow"`, `"shallow_no_sparse"`, and `"partial"` to checkout src like below.

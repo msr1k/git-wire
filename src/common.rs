@@ -1,7 +1,6 @@
 use std::path::{Component, Path, PathBuf};
 
 use serde::{Serialize, Deserialize};
-use folder_compare::Error;
 
 #[derive(Debug)]
 pub enum ErrorType {
@@ -22,10 +21,6 @@ pub enum ErrorType {
     GitFetchCommandExitStatusError,
     MoveFromTempToDestError,
     NoItemToOperateError,
-    #[allow(dead_code)]
-    CheckDifferenceExecutionError(Error),
-    CheckDifferenceStringReplaceError,
-    CheckFileReadError,
     PreviewError,
     GitLsRemoteCommandError,
     GitLsRemoteCommandExitStatusError,
@@ -86,6 +81,7 @@ pub mod sequence;
 pub mod output;
 pub mod preview;
 pub mod exclude;
+pub mod tree;
 
 #[cfg(test)]
 mod tests {
