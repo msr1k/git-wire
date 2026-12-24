@@ -4,7 +4,7 @@ Planned features and improvements starting from the `v1.8.0` baseline.
 
 ## High Priority Features
 
-- [ ] **`check --diff` and `sync --dry-run`**
+- [x] **`check --diff` and `sync --dry-run`**
   - Show file content diffs (e.g., unified diff) in `git wire check --diff` instead of only listing missing, extra, and changed filenames (`src/check.rs`).
   - Add `--dry-run` to `git wire sync` so users can preview files/directories to be removed or overwritten before modifying `dst` (`src/sync.rs`).
 

@@ -138,6 +138,21 @@ without removing that directory.
 
     $ git wire sync
 
+Use `--dry-run` to preview destination changes without writing them:
+
+    $ git wire sync --dry-run
+
+The preview lists files and directories to remove, files to overwrite or create,
+and directories to create. Directory synchronization replaces the whole destination,
+so even unchanged files appear as removals followed by creations.
+When selected entries have identical destination paths or one destination path is
+an ancestor of another, dry-run reports an error (exit code 2). Use `--name`
+to preview an individual named entry in such a configuration.
+The source is still fetched into temporary storage; network access may be required.
+A successful preview returns exit code 0, even when changes are planned. Errors
+return exit code 2. A preview does not guarantee that a later sync will succeed
+(for example, write permissions or upstream contents may change).
+
 ### check
 
 Check sources depending on the definition of the `.gitwire`.
@@ -150,6 +165,17 @@ For a single-file source, `check` compares file contents. Different contents,
 a missing destination, or a directory at `dst` is a difference (exit code 1).
 
     $ git wire check
+
+Use `--diff` to show unified content diffs, including added and removed files:
+
+    $ git wire check --diff
+
+Diffs run from the current destination (`before/target`) to the fetched source
+(`after/target`); for directories, paths below `target` are relative to that directory.
+Each diff is labeled with its configured `src`, `dst`, and optional `name`.
+Binary differences are reported without printing binary contents. Empty directories
+have no content diff, but missing destinations still count as differences.
+The destination is never modified, and the usual exit codes (0, 1, 2) apply.
 
 Other Commands
 --------
@@ -192,6 +218,9 @@ for details.
 
     $ git wire direct-sync --url <repository> --rev main --src src/utils.rs --dst vendor/utils.rs --mtd shallow
     $ git wire direct-check --url <repository> --rev main --src src/utils.rs --dst vendor/utils.rs --mtd shallow
+
+`direct-sync` also accepts `--dry-run`, and `direct-check` accepts `--diff`,
+with the same preview behavior described above.
 
 Use `git wire direct-sync --help` or `git wire direct-check --help` to see
 all available arguments.
@@ -256,6 +285,15 @@ code and JSON fields when scripting. Help text and diagnostic prose may change.
 for display. Consumers should accept additional fields and any JSON whitespace
 or key order. Invalid CLI arguments are reported on stderr with exit code 2,
 including when `--format json` is supplied.
+
+With `sync --dry-run` or `check --diff` (including `direct-*`), the JSON result
+also contains a `previews` array. Each entry identifies `name` (or `null`), `src`,
+and `dst`. Dry-run entries include `actions`, whose objects contain `action`
+(`remove`, `overwrite`, `create_file`, or `create_directory`) and an absolute
+`path`. Diff entries include a `diff` string, empty when there is no content diff.
+Preview entries are sorted by destination, source, and name, even when processing
+runs in parallel. On errors, previews may contain only the completed entries.
+Without these flags, the JSON output is unchanged.
 
 A sample .gitwire
 -----------------

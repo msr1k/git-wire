@@ -20,6 +20,10 @@ pub trait Operation {
         "task"
     }
 
+    fn validate_targets(&self, _targets: &[Parsed]) -> Result<(), Cause<ErrorType>> {
+        Ok(())
+    }
+
     fn operate(
         &self,
         prefix: &str,
@@ -72,6 +76,8 @@ pub fn sequence(
     if len == 0 {
         Err(cause!(NoItemToOperateError, "There are no items to operate."))?
     }
+
+    operation.validate_targets(&parsed)?;
 
     match mode {
         Mode::Single => single(parsed, rootdir, operation),
