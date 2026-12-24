@@ -161,45 +161,52 @@ fn main() -> ExitCode {
     if !json_mode {
         for report in reports.iter() { report.print(); }
     }
-    let print_json = |mut value: serde_json::Value| {
-        if preview_enabled {
-            value["previews"] = serde_json::to_value(&*reports).unwrap();
-        }
+    if json_mode {
+        let (value, code) = json_result(result, preview_enabled.then_some(&reports));
         println!("{value}");
-    };
+        return code;
+    }
 
+    use colored::*;
     match result {
         Ok(true) => {
-            if json_mode {
-                print_json(serde_json::json!({ "status": "success" }));
-            } else {
-                use colored::*;
-                println!("{}", "Success".green().bold());
-            }
+            println!("{}", "Success".green().bold());
             ExitCode::SUCCESS
         }
         Ok(false) => {
-            if json_mode {
-                print_json(serde_json::json!({ "status": "difference" }));
-            } else {
-                use colored::*;
-                println!("{}", "Failure".red().bold());
-            }
+            println!("{}", "Failure".red().bold());
             ExitCode::from(1)
         }
         Err(e) => {
-            if json_mode {
-                print_json(serde_json::json!({
-                    "status": "error",
-                    "message": e.to_string()
-                }));
-            } else {
-                use colored::*;
-                eprintln!("{}", e.to_string().red().bold());
-            }
+            eprintln!("{}", e.to_string().red().bold());
             ExitCode::from(2)
         }
     }
+}
+
+fn json_result(
+    result: Result<bool, cause::Cause<common::ErrorType>>,
+    reports: Option<&[common::preview::Preview]>,
+) -> (serde_json::Value, ExitCode) {
+    use serde_json::json;
+    let (mut value, code) = match result {
+        Ok(true) => (json!({ "status": "success" }), ExitCode::SUCCESS),
+        Ok(false) => (json!({ "status": "difference" }), ExitCode::from(1)),
+        Err(e) => (json!({ "status": "error", "message": e.to_string() }), ExitCode::from(2)),
+    };
+    if let Some(reports) = reports {
+        match serde_json::to_value(reports) {
+            Ok(previews) => value["previews"] = previews,
+            Err(e) => {
+                return (json!({
+                    "status": "error",
+                    "message": format!("Cannot serialize previews: {e}"),
+                    "previews": []
+                }), ExitCode::from(2));
+            }
+        }
+    }
+    (value, code)
 }
 
 #[test]
@@ -263,4 +270,28 @@ fn direct_commands_reject_invalid_methods() {
         ]).err().unwrap();
         assert_eq!(error.kind(), clap::error::ErrorKind::InvalidValue);
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn json_preview_with_non_utf8_path_returns_structured_error() {
+    use std::ffi::OsString;
+    use std::os::unix::ffi::OsStringExt;
+    use common::preview::{Action, Preview};
+
+    let report = Preview {
+        name: None,
+        src: "src".into(),
+        dst: "dst".into(),
+        diff: None,
+        actions: Some(vec![Action {
+            action: "remove",
+            path: OsString::from_vec(vec![0xff]).into(),
+        }]),
+    };
+    let (value, code) = json_result(Ok(true), Some(&[report]));
+    assert_eq!(code, ExitCode::from(2));
+    assert_eq!(value["status"], "error");
+    assert!(value["message"].as_str().unwrap().contains("UTF-8"));
+    assert_eq!(value["previews"], serde_json::json!([]));
 }

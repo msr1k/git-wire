@@ -24,6 +24,28 @@ impl Operation for SyncOperation {
         if self.dry_run { "sync dry-run" } else { "sync" }
     }
 
+    fn validate_targets(&self, targets: &[Parsed]) -> Result<(), Cause<ErrorType>> {
+        if self.dry_run {
+            let mut destinations = std::collections::BTreeSet::new();
+            for target in targets {
+                let path = common::join_repo_relative(Path::new(""), &target.dst);
+                if !destinations.insert(path.clone()) {
+                    return Err(cause!(PreviewError).msg(format!("Duplicate destination: {:?}", path)));
+                }
+            }
+            for path in &destinations {
+                for ancestor in path.ancestors().skip(1) {
+                    if destinations.contains(ancestor) {
+                        return Err(cause!(PreviewError).msg(format!(
+                            "Overlapping destinations: {:?} and {:?}", ancestor, path
+                        )));
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn operate(
         &self,
         prefix: &str,

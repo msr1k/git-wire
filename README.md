@@ -145,6 +145,9 @@ Use `--dry-run` to preview destination changes without writing them:
 The preview lists files and directories to remove, files to overwrite or create,
 and directories to create. Directory synchronization replaces the whole destination,
 so even unchanged files appear as removals followed by creations.
+When selected entries have identical destination paths or one destination path is
+an ancestor of another, dry-run reports an error (exit code 2). Use `--name`
+to preview an individual named entry in such a configuration.
 The source is still fetched into temporary storage; network access may be required.
 A successful preview returns exit code 0, even when changes are planned. Errors
 return exit code 2. A preview does not guarantee that a later sync will succeed

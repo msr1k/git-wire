@@ -121,8 +121,16 @@ pub fn unified_diff(source: &Path, destination: &Path) -> Result<String, Cause<E
     let after = temp.path().join("after");
     std::fs::create_dir(&before).map_err(io_error)?;
     std::fs::create_dir(&after).map_err(io_error)?;
-    snapshot(destination, &before.join("target"))?;
-    snapshot(source, &after.join("target"))?;
+    // The single-file check compares bytes through symlinks.
+    let single_file = source.is_file();
+    for (input, output) in [(source, after), (destination, before)] {
+        let target = output.join("target");
+        if single_file && input.is_file() {
+            std::fs::copy(input, target).map_err(io_error)?;
+        } else {
+            snapshot(input, &target)?;
+        }
+    }
     let output = std::process::Command::new("git")
         .current_dir(temp.path())
         .args([

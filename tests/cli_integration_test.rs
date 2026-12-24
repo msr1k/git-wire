@@ -670,3 +670,43 @@ fn directory_dry_run_matches_sync_for_source_symlinks() {
     cli_json(dir.path(), &args, 0);
     assert_eq!(std::fs::read(dir.path().join("dest/link/value")).unwrap(), b"linked content");
 }
+
+#[test]
+fn dry_run_rejects_overlapping_selected_destinations() {
+    let repo = upstream();
+    let dir = temp_dir::TempDir::new().unwrap();
+    for second in ["/nested", "/nested/file"] {
+        let config: Vec<_> = [("first", "nested"), ("second", second)].into_iter()
+            .map(|(name, dst)| serde_json::json!({
+                "name": name, "url": repo.path(), "rev": "main", "src": "src/file", "dst": dst
+            })).collect();
+        std::fs::write(dir.path().join(".gitwire_local"), serde_json::to_vec(&config).unwrap()).unwrap();
+        let before = tree_contents(dir.path());
+        for mode in [vec![], vec!["--singlethread"]] {
+            let mut args = vec!["sync", "--dry-run", "--local"];
+            args.extend(mode);
+            let result = cli_json(dir.path(), &args, 2);
+            assert!(result["message"].as_str().unwrap().contains("nested"));
+            assert_eq!(result["previews"], serde_json::json!([]));
+        }
+        cli_json(dir.path(), &["sync", "--dry-run", "--local", "--name", "first"], 0);
+        assert_eq!(tree_contents(dir.path()), before);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn single_file_diff_compares_symlink_target_contents() {
+    let repo = upstream();
+    std::os::unix::fs::symlink("file", repo.path().join("src/link")).unwrap();
+    run_git(repo.path(), &["add", "."]);
+    run_git(repo.path(), &["commit", "-m", "add file link"]);
+    let dir = temp_dir::TempDir::new().unwrap();
+    std::fs::write(dir.path().join("file"), "old").unwrap();
+    std::os::unix::fs::symlink("file", dir.path().join("link")).unwrap();
+    let result = cli_json(dir.path(), &["direct-check", "--diff", "--url",
+        repo.path().to_str().unwrap(), "--rev", "main", "--src", "src/link",
+        "--dst", "link", "--mtd", "shallow_no_sparse"], 1);
+    let diff = result["previews"][0]["diff"].as_str().unwrap();
+    assert!(diff.contains("-old") && diff.contains("+first"), "{diff}");
+}
