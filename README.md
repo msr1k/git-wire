@@ -81,6 +81,30 @@ Optionally, you can also define `"dsc"` to describe the item.
 ]
 ```
 
+### exclude: Optional glob patterns
+
+Add `"exclude"` to an entry in `.gitwire` or `.gitwire_local`:
+
+```json
+"exclude": ["**/*.test.rs", "README.md", "local"]
+```
+
+Patterns match paths relative to `src` and `dst`, using `/` as the separator.
+`*` and `?` match within a path component; `**` matches across directories.
+For example, `**/*.test.rs` excludes test files at any depth, while `README.md`
+excludes only the root README. Matching a directory (such as `local`) excludes
+its entire subtree. Matching is case sensitive; dotfiles are matched normally.
+These are glob patterns, not `.gitignore` rules: there is no `!` reinclusion.
+For a single-file entry, patterns match the source filename even if `dst` renames it.
+Omitting `exclude` or using `[]` keeps the default behavior.
+
+`sync` skips excluded source paths and preserves excluded destination paths,
+including local files absent upstream. It still removes non-excluded stale paths.
+A directory containing excluded files cannot be replaced with a file; this is
+reported before any changes to that entry. `sync --dry-run` lists the same planned
+changes without touching the destination. `check` and `check --diff` ignore
+excluded paths on both sides. `validate` rejects malformed patterns.
+
 ### mtd: Optional key to specify checkout method
 Optionally, you can select a method, `"shallow"`, `"shallow_no_sparse"`, and `"partial"` to checkout src like below.
 

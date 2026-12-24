@@ -83,6 +83,9 @@ pub fn validate_entries(parsed: &[Parsed]) -> Result<(), Cause<ErrorType>> {
         Err(cause!(DotGitWireFileNameNotUniqueError, ".gitwire file's `name`s must be differ each other."))?
     }
 
+    for item in parsed {
+        super::exclude::Exclusions::new(&item.exclude)?;
+    }
     Ok(())
 }
 

@@ -39,9 +39,10 @@ impl Operation for CheckOperation {
         if self.diff {
             let mut report = common::preview::Preview::new(parsed);
             report.diff = Some(if identical { String::new() } else {
-                common::preview::unified_diff(
+                common::preview::unified_diff_excluding(
                     &common::join_repo_relative(tempdir.path(), &parsed.src),
                     &common::join_repo_relative(Path::new(rootdir), &parsed.dst),
+                    &parsed.exclude,
                 )?
             });
             self.reports.lock().unwrap().push(report);
@@ -68,6 +69,19 @@ fn compare_with_temp(prefix: &str, parsed: &Parsed, root: &str, temp: &Path) -> 
     let temp_root = temp;
     let temp = common::join_repo_relative(temp, parsed.src.as_str());
     let root = common::join_repo_relative(Path::new(root), parsed.dst.as_str());
+
+    if !parsed.exclude.is_empty() {
+        let exclusions = common::exclude::Exclusions::new(&parsed.exclude)?;
+        if !temp.is_dir() && exclusions.matches(Path::new(temp.file_name().unwrap())) {
+            return Ok(true);
+        }
+        if !temp.exists() || (temp.is_dir() && !root.is_dir()) { return Ok(false); }
+        let diff = common::preview::unified_diff_excluding(&temp, &root, &parsed.exclude)?;
+        if !diff.is_empty() {
+            common::output::text(format_args!("    {prefix}! included paths differ"));
+        }
+        return Ok(diff.is_empty());
+    }
 
     use colored::*;
 
@@ -156,6 +170,7 @@ mod tests {
             dst: "/dst".to_string(),
             mtd: None,
             track: None,
+            exclude: Vec::new(),
         };
 
         let root_str = root.path().to_str().unwrap();

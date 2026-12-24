@@ -147,9 +147,9 @@ fn main() -> ExitCode {
         Command::Sync { dry_run, .. } => sync::sync(target(), mode, dry_run, reports.clone()),
         Command::Check { diff, .. } => check::check(target(), mode, diff, reports.clone()),
         Command::DirectSync { url, rev, src, dst, mtd, dry_run } =>
-            sync::sync(Target::Direct(Parsed { name: None, dsc: None, mtd, track: None, url, rev, src, dst }), mode, dry_run, reports.clone()),
+            sync::sync(Target::Direct(Parsed { name: None, dsc: None, mtd, track: None, exclude: Vec::new(), url, rev, src, dst }), mode, dry_run, reports.clone()),
         Command::DirectCheck { url, rev, src, dst, mtd, diff } =>
-            check::check(Target::Direct(Parsed { name: None, dsc: None, mtd, track: None, url, rev, src, dst }), mode, diff, reports.clone()),
+            check::check(Target::Direct(Parsed { name: None, dsc: None, mtd, track: None, exclude: Vec::new(), url, rev, src, dst }), mode, diff, reports.clone()),
         Command::List(_) => return management::list(local, name.as_deref(), json_mode),
         Command::Validate(_) => return management::validate(local, name.as_deref(), json_mode),
         Command::Lock(_) => return management::revise(local, name.as_deref(), false, json_mode),

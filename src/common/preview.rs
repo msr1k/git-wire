@@ -85,14 +85,15 @@ pub fn metadata(path: &Path) -> Result<Option<std::fs::Metadata>, Cause<ErrorTyp
 }
 
 /// Copy comparison inputs into a temporary tree, keeping symlinks as links.
-fn snapshot(from: &Path, to: &Path) -> Result<(), Cause<ErrorType>> {
+pub(crate) fn snapshot(from: &Path, to: &Path, exclusions: &super::exclude::Exclusions, relative: &Path) -> Result<(), Cause<ErrorType>> {
+    if exclusions.matches(relative) { return Ok(()); }
     let Some(meta) = metadata(from)? else {
         return Ok(());
     };
     if meta.is_dir() {
         std::fs::create_dir_all(to).map_err(io_error)?;
         for child in children(from)? {
-            snapshot(&child, &to.join(child.file_name().unwrap()))?;
+            snapshot(&child, &to.join(child.file_name().unwrap()), exclusions, &relative.join(child.file_name().unwrap()))?;
         }
     } else if meta.file_type().is_symlink() {
         let target = std::fs::read_link(from).map_err(io_error)?;
@@ -115,7 +116,10 @@ fn snapshot(from: &Path, to: &Path) -> Result<(), Cause<ErrorType>> {
 
 /// Git supplies unified text diffs and binary-file notices without new dependencies.
 /// Temporary before/after trees give stable labels and handle missing paths/types.
-pub fn unified_diff(source: &Path, destination: &Path) -> Result<String, Cause<ErrorType>> {
+pub fn unified_diff_excluding(source: &Path, destination: &Path, patterns: &[String]) -> Result<String, Cause<ErrorType>> {
+    let exclusions = super::exclude::Exclusions::new(patterns)?;
+    let relative = if source.is_file() { Path::new(source.file_name().unwrap()) } else { Path::new("") };
+    if exclusions.matches(relative) { return Ok(String::new()); }
     let temp = temp_dir::TempDir::new().map_err(io_error)?;
     let before = temp.path().join("before");
     let after = temp.path().join("after");
@@ -128,7 +132,7 @@ pub fn unified_diff(source: &Path, destination: &Path) -> Result<String, Cause<E
         if single_file && input.is_file() {
             std::fs::copy(input, target).map_err(io_error)?;
         } else {
-            snapshot(input, &target)?;
+            snapshot(input, &target, &exclusions, relative)?;
         }
     }
     let output = std::process::Command::new("git")

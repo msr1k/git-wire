@@ -92,6 +92,29 @@ fn move_from_temp(
     let from = common::join_repo_relative(temp, parsed.src.as_str());
     let to = common::join_repo_relative(Path::new(root), parsed.dst.as_str());
 
+    if !parsed.exclude.is_empty() {
+        let actions = preview_sync(parsed, root, temp)?;
+        let empty = common::exclude::Exclusions::new(&[])?;
+        for action in actions {
+            match action.action {
+                "remove" => {
+                    let meta = std::fs::symlink_metadata(&action.path)
+                        .map_err(common::preview::io_error)?;
+                    if meta.is_dir() { std::fs::remove_dir(&action.path) }
+                    else { std::fs::remove_file(&action.path) }.map_err(common::preview::io_error)?;
+                }
+                "create_directory" => std::fs::create_dir_all(&action.path).map_err(common::preview::io_error)?,
+                "create_file" => {
+                    let relative = action.path.strip_prefix(&to).unwrap();
+                    let source = if relative.as_os_str().is_empty() { from.clone() } else { from.join(relative) };
+                    common::preview::snapshot(&source, &action.path, &empty, Path::new(""))?;
+                }
+                _ => unreachable!(),
+            }
+        }
+        return Ok(());
+    }
+
     if from.is_file() {
         if to.is_dir() {
             return Err(cause!(MoveFromTempToDestError).msg(format!("Destination is a directory: {:?}", to)));
@@ -136,6 +159,14 @@ fn preview_sync(parsed: &Parsed, root: &str, temp: &Path)
     let from = common::join_repo_relative(temp, &parsed.src);
     let to = common::join_repo_relative(Path::new(root), &parsed.dst);
     let mut actions = Vec::new();
+    if !parsed.exclude.is_empty() {
+        let exclusions = common::exclude::Exclusions::new(&parsed.exclude)?;
+        let plan = exclusions.sync_plan(&from, &to)?;
+        if !plan.is_empty() { preview_parent_directories(&to, &mut actions)?; }
+        actions.extend(plan);
+        return Ok(actions);
+    }
+
     if from.is_file() {
         if to.is_dir() {
             return Err(cause!(MoveFromTempToDestError).msg(format!("Destination is a directory: {:?}", to)));
@@ -218,6 +249,7 @@ mod tests {
             dst: "/dst".to_string(),
             mtd: None,
             track: None,
+            exclude: Vec::new(),
         };
 
         let root_str = root.path().to_str().unwrap();

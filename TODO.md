@@ -8,7 +8,7 @@ Planned features and improvements starting from the `v1.8.0` baseline.
   - Show file content diffs (e.g., unified diff) in `git wire check --diff` instead of only listing missing, extra, and changed filenames (`src/check.rs`).
   - Add `--dry-run` to `git wire sync` so users can preview files/directories to be removed or overwritten before modifying `dst` (`src/sync.rs`).
 
-- [ ] **`exclude` / `ignore` patterns**
+- [x] **`exclude` / `ignore` patterns**
   - Add an optional `"exclude"` field (e.g., glob patterns like `["**/*.test.rs", "README.md"]`) to `.gitwire` entries.
   - Skip matching paths during both `sync` and `check` to avoid importing unwanted files or flagging intentional local files.
 
