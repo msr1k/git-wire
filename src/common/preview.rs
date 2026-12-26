@@ -84,51 +84,32 @@ pub fn metadata(path: &Path) -> Result<Option<std::fs::Metadata>, Cause<ErrorTyp
     }
 }
 
-/// Copy comparison inputs into a temporary tree, keeping symlinks as links.
-fn snapshot(from: &Path, to: &Path) -> Result<(), Cause<ErrorType>> {
-    let Some(meta) = metadata(from)? else {
-        return Ok(());
-    };
-    if meta.is_dir() {
-        std::fs::create_dir_all(to).map_err(io_error)?;
-        for child in children(from)? {
-            snapshot(&child, &to.join(child.file_name().unwrap()))?;
-        }
-    } else if meta.file_type().is_symlink() {
-        let target = std::fs::read_link(from).map_err(io_error)?;
-        #[cfg(unix)]
-        std::os::unix::fs::symlink(target, to).map_err(io_error)?;
-        #[cfg(windows)]
-        if from.is_dir() {
-            std::os::windows::fs::symlink_dir(target, to).map_err(io_error)?;
-        } else {
-            std::os::windows::fs::symlink_file(target, to).map_err(io_error)?;
-        }
-    } else if meta.is_file() {
-        std::fs::copy(from, to).map_err(io_error)?;
-    } else {
-        return Err(cause!(ErrorType::PreviewError)
-            .msg(format!("Unsupported file type: {}", from.display())));
-    }
-    Ok(())
-}
-
 /// Git supplies unified text diffs and binary-file notices without new dependencies.
 /// Temporary before/after trees give stable labels and handle missing paths/types.
-pub fn unified_diff(source: &Path, destination: &Path) -> Result<String, Cause<ErrorType>> {
+pub fn unified_diff_excluding(
+    source: &Path,
+    destination: &Path,
+    patterns: &[String],
+) -> Result<String, Cause<ErrorType>> {
+    let exclusions = super::exclude::Exclusions::new(patterns)?;
+    let relative = if source.is_file() {
+        Path::new(source.file_name().unwrap())
+    } else {
+        Path::new("")
+    };
+    if exclusions.matches(relative) {
+        return Ok(String::new());
+    }
     let temp = temp_dir::TempDir::new().map_err(io_error)?;
     let before = temp.path().join("before");
     let after = temp.path().join("after");
     std::fs::create_dir(&before).map_err(io_error)?;
     std::fs::create_dir(&after).map_err(io_error)?;
-    // The single-file check compares bytes through symlinks.
-    let single_file = source.is_file();
     for (input, output) in [(source, after), (destination, before)] {
-        let target = output.join("target");
-        if single_file && input.is_file() {
-            std::fs::copy(input, target).map_err(io_error)?;
-        } else {
-            snapshot(input, &target)?;
+        if metadata(input)?.is_some() {
+            if let Some(tree) = super::tree::Tree::read(input, relative, &exclusions)? {
+                tree.snapshot(&output.join("target"))?;
+            }
         }
     }
     let output = std::process::Command::new("git")

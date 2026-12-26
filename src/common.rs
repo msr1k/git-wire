@@ -1,7 +1,6 @@
 use std::path::{Component, Path, PathBuf};
 
 use serde::{Serialize, Deserialize};
-use folder_compare::Error;
 
 #[derive(Debug)]
 pub enum ErrorType {
@@ -22,10 +21,6 @@ pub enum ErrorType {
     GitFetchCommandExitStatusError,
     MoveFromTempToDestError,
     NoItemToOperateError,
-    #[allow(dead_code)]
-    CheckDifferenceExecutionError(Error),
-    CheckDifferenceStringReplaceError,
-    CheckFileReadError,
     PreviewError,
     GitLsRemoteCommandError,
     GitLsRemoteCommandExitStatusError,
@@ -58,6 +53,8 @@ pub struct Parsed {
     pub mtd: Option<Method>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub track: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub exclude: Vec<String>,
 }
 
 pub enum Target {
@@ -83,6 +80,8 @@ pub mod fetch;
 pub mod sequence;
 pub mod output;
 pub mod preview;
+pub mod exclude;
+pub mod tree;
 
 #[cfg(test)]
 mod tests {

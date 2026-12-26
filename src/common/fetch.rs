@@ -265,6 +265,7 @@ mod tests {
             dst: "dst".to_string(),
             mtd: None,
             track: None,
+            exclude: Vec::new(),
         };
 
         let result = fetch_target_to_tempdir("test-cwd-err-", &parsed);
@@ -304,6 +305,7 @@ mod tests {
             dst: "dst".to_string(),
             mtd: Some(Method::Shallow),
             track: None,
+            exclude: Vec::new(),
         };
 
         let result = fetch_target_to_tempdir("test-cwd-ok-", &parsed);

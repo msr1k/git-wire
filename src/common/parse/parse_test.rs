@@ -73,6 +73,7 @@ fn check_parsed_item_soundness_allows_rooted_subpaths_and_rejects_bare_or_empty(
         dst: dst.to_string(),
         mtd: None,
         track: None,
+        exclude: Vec::new(),
     };
 
     assert!(check_parsed_item_soundness(&make(

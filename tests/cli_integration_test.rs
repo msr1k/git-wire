@@ -710,3 +710,154 @@ fn single_file_diff_compares_symlink_target_contents() {
     let diff = result["previews"][0]["diff"].as_str().unwrap();
     assert!(diff.contains("-old") && diff.contains("+first"), "{diff}");
 }
+
+fn set_exclude(dir: &std::path::Path, patterns: serde_json::Value) {
+    let path = dir.join(".gitwire_local");
+    let mut config: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    config[0]["exclude"] = patterns;
+    std::fs::write(path, serde_json::to_vec(&config).unwrap()).unwrap();
+}
+
+#[test]
+fn exclusions_preserve_local_files_and_filter_check_diff_and_dry_run() {
+    let repo = upstream();
+    for directory in ["src/nested", "src/ignored"] {
+        std::fs::create_dir_all(repo.path().join(directory)).unwrap();
+    }
+    for file in ["src/root.test.rs", "src/nested/unit.test.rs", "src/README.md", "src/ignored/remote", "src/nested/keep.rs"] {
+        std::fs::write(repo.path().join(file), "upstream\n").unwrap();
+    }
+    run_git(repo.path(), &["add", "."]);
+    run_git(repo.path(), &["commit", "-m", "excluded files"]);
+    let dir = temp_dir::TempDir::new().unwrap();
+    local_config(dir.path(), repo.path(), "main");
+    set_exclude(dir.path(), serde_json::json!(["**/*.test.rs", "README.md", "ignored"]));
+    let dest = dir.path().join("vendor/src");
+    for directory in ["nested", "ignored", "local-only"] {
+        std::fs::create_dir_all(dest.join(directory)).unwrap();
+    }
+    for file in ["README.md", "nested/unit.test.rs", "ignored/local", "local-only/own.test.rs"] {
+        std::fs::write(dest.join(file), "local\n").unwrap();
+    }
+    std::fs::write(dest.join("stale"), "stale\n").unwrap();
+    std::fs::write(dest.join("file"), "old\n").unwrap();
+    let before = tree_contents(dir.path());
+    let diff = cli_json(dir.path(), &["check", "--local", "--diff"], 1);
+    let diff = diff["previews"][0]["diff"].as_str().unwrap();
+    assert!(diff.contains("-old") && diff.contains("+first") && diff.contains("stale"));
+    assert!(!diff.contains("test.rs") && !diff.contains("README.md") && !diff.contains("ignored"));
+    let preview = cli_json(dir.path(), &["sync", "--local", "--dry-run"], 0);
+    for action in preview["previews"][0]["actions"].as_array().unwrap() {
+        let path = action["path"].as_str().unwrap();
+        assert!(!path.ends_with("test.rs") && !path.ends_with("README.md") && !path.contains("/ignored"));
+        assert_ne!(path, dest.join("local-only").to_str().unwrap());
+    }
+    assert_eq!(tree_contents(dir.path()), before);
+    cli_json(dir.path(), &["sync", "--local"], 0);
+    for file in ["README.md", "nested/unit.test.rs", "ignored/local", "local-only/own.test.rs"] {
+        assert_eq!(std::fs::read_to_string(dest.join(file)).unwrap(), "local\n");
+    }
+    assert!(!dest.join("root.test.rs").exists());
+    assert!(!dest.join("ignored/remote").exists());
+    assert!(!dest.join("stale").exists());
+    assert_eq!(std::fs::read_to_string(dest.join("nested/keep.rs")).unwrap(), "upstream\n");
+    cli_json(dir.path(), &["check", "--local"], 0);
+    let equal = cli_json(dir.path(), &["check", "--local", "--diff"], 0);
+    assert_eq!(equal["previews"][0]["diff"], "");
+    cli_json(dir.path(), &["sync", "--local"], 0);
+    assert_eq!(std::fs::read_to_string(dest.join("README.md")).unwrap(), "local\n");
+}
+
+#[test]
+fn exclusions_validate_patterns_and_json_types_offline() {
+    let dir = temp_dir::TempDir::new().unwrap();
+    local_config(dir.path(), std::path::Path::new("/unused"), "main");
+    for invalid in [serde_json::json!(["["]), serde_json::json!("*.rs"), serde_json::json!([1]), serde_json::Value::Null] {
+        set_exclude(dir.path(), invalid);
+        cli_json(dir.path(), &["validate", "--local"], 2);
+    }
+    for valid in [serde_json::json!([]), serde_json::json!(["**/*.test.rs", "README.md"])] {
+        set_exclude(dir.path(), valid.clone());
+        cli_json(dir.path(), &["validate", "--local"], 0);
+        let listed = cli_json(dir.path(), &["list", "--local"], 0);
+        if !valid.as_array().unwrap().is_empty() { assert_eq!(listed[0]["exclude"], valid); }
+    }
+}
+
+#[test]
+fn exclusions_handle_type_replacements_and_reject_loss_of_protected_descendants() {
+    let repo = upstream();
+    std::fs::create_dir_all(repo.path().join("src/sub")).unwrap();
+    std::fs::write(repo.path().join("src/sub/new"), "new").unwrap();
+    run_git(repo.path(), &["add", "."]);
+    run_git(repo.path(), &["commit", "-m", "subdirectory"]);
+    let dir = temp_dir::TempDir::new().unwrap();
+    local_config(dir.path(), repo.path(), "main");
+    set_exclude(dir.path(), serde_json::json!(["**/*.local"]));
+    let dest = dir.path().join("vendor/src");
+    std::fs::create_dir_all(dest.join("file")).unwrap();
+    std::fs::write(dest.join("file/keep.local"), "protected").unwrap();
+    std::fs::write(dest.join("sub"), "old file").unwrap();
+    std::fs::write(dest.join("stale"), "old").unwrap();
+    let before = tree_contents(dir.path());
+    cli_json(dir.path(), &["sync", "--local", "--dry-run"], 2);
+    cli_json(dir.path(), &["sync", "--local"], 2);
+    assert_eq!(tree_contents(dir.path()), before);
+    std::fs::remove_file(dest.join("file/keep.local")).unwrap();
+    cli_json(dir.path(), &["sync", "--local", "--dry-run"], 0);
+    cli_json(dir.path(), &["sync", "--local"], 0);
+    assert_eq!(std::fs::read_to_string(dest.join("file")).unwrap(), "first");
+    assert_eq!(std::fs::read_to_string(dest.join("sub/new")).unwrap(), "new");
+    assert!(!dest.join("stale").exists());
+    cli_json(dir.path(), &["check", "--local"], 0);
+}
+
+#[test]
+fn exclusions_skip_single_file_using_source_name_even_when_destination_is_renamed() {
+    let repo = upstream();
+    let dir = temp_dir::TempDir::new().unwrap();
+    let config = serde_json::json!([{
+        "url":repo.path(), "rev":"main", "src":"src/file", "dst":"nested/renamed",
+        "exclude":["file"]
+    }]);
+    std::fs::write(dir.path().join(".gitwire_local"), serde_json::to_vec(&config).unwrap()).unwrap();
+    let before = tree_contents(dir.path());
+    let preview = cli_json(dir.path(), &["sync", "--local", "--dry-run"], 0);
+    assert!(preview["previews"][0]["actions"].as_array().unwrap().is_empty());
+    cli_json(dir.path(), &["sync", "--local"], 0);
+    cli_json(dir.path(), &["check", "--local"], 0);
+    assert_eq!(cli_json(dir.path(), &["check", "--local", "--diff"], 0)["previews"][0]["diff"], "");
+    assert_eq!(tree_contents(dir.path()), before);
+    std::fs::create_dir_all(dir.path().join("nested")).unwrap();
+    std::fs::write(dir.path().join("nested/renamed"), "local").unwrap();
+    cli_json(dir.path(), &["sync", "--local"], 0);
+    assert_eq!(std::fs::read_to_string(dir.path().join("nested/renamed")).unwrap(), "local");
+}
+
+#[cfg(unix)]
+#[test]
+fn exclusions_do_not_follow_destination_symlinks() {
+    let repo = upstream();
+    std::fs::create_dir(repo.path().join("src/sub")).unwrap();
+    std::fs::write(repo.path().join("src/sub/new"), "new").unwrap();
+    run_git(repo.path(), &["add", "."]);
+    run_git(repo.path(), &["commit", "-m", "directory"]);
+    let dir = temp_dir::TempDir::new().unwrap();
+    let outside = temp_dir::TempDir::new().unwrap();
+    std::fs::write(outside.path().join("keep"), "outside").unwrap();
+    local_config(dir.path(), repo.path(), "main");
+    set_exclude(dir.path(), serde_json::json!(["local"]));
+    let dest = dir.path().join("vendor/src");
+    std::fs::create_dir_all(&dest).unwrap();
+    for name in ["local", "sub"] {
+        std::os::unix::fs::symlink(outside.path(), dest.join(name)).unwrap();
+    }
+    cli_json(dir.path(), &["sync", "--local", "--dry-run"], 0);
+    cli_json(dir.path(), &["sync", "--local"], 0);
+    assert_eq!(std::fs::read_link(dest.join("local")).unwrap(), outside.path());
+    assert!(!std::fs::symlink_metadata(dest.join("sub")).unwrap().file_type().is_symlink());
+    assert_eq!(std::fs::read_to_string(dest.join("sub/new")).unwrap(), "new");
+    assert_eq!(std::fs::read_to_string(outside.path().join("keep")).unwrap(), "outside");
+    assert!(!outside.path().join("new").exists());
+    cli_json(dir.path(), &["check", "--local", "--diff"], 0);
+}
