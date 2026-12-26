@@ -19,8 +19,8 @@ Planned features and improvements starting from the `v1.8.0` baseline.
 
 ## Medium Priority Features
 
-- [ ] **Multiple target selection and explicit config file path**
-  - Allow specifying multiple targets via repeated `-n` / `-t` flags (or wildcard/glob matching) instead of a single exact `name`.
+- [x] **Multiple target selection and explicit config file path**
+  - Select multiple exact names with repeated or mixed `-n` / `-t` flags before or after the subcommand.
   - Add `-f` / `--file <path>` to specify a config file other than root `.gitwire` or cwd `.gitwire_local`.
 
 - [x] **Single-file support and `direct-*` parity**

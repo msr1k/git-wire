@@ -57,9 +57,21 @@ pub struct Parsed {
     pub exclude: Vec<String>,
 }
 
+#[derive(Clone)]
+pub enum ConfigSource {
+    Repository,
+    Local,
+    File(PathBuf),
+}
+
+#[derive(Clone)]
+pub struct ConfigSelection {
+    pub source: ConfigSource,
+    pub names: Vec<String>,
+}
+
 pub enum Target {
-    Declared(Option<String>),
-    Local(Option<String>),
+    Configured(ConfigSelection),
     Direct(Parsed),
 }
 

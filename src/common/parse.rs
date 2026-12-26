@@ -1,29 +1,56 @@
 use std::process::Command;
-use std::fs::File;
 use std::path::Path;
-use std::io::BufReader;
 
 use cause::Cause;
 use cause::cause;
 
 use super::ErrorType::{self, *};
-use super::Parsed;
+use super::{ConfigSelection, ConfigSource, Parsed};
 
 const DOT_GIT_WIRE: &str = ".gitwire";
 const DOT_GIT_WIRE_LOCAL: &str = ".gitwire_local";
 
-pub fn parse_gitwire() -> Result<(String, Vec<Parsed>), Cause<ErrorType>> {
-    let (root, file) = get_dotgitwire_file_path()?;
-    Ok((root, parse_dotgitwire_file(file)?))
+pub struct Configuration {
+    pub root: String,
+    pub file: String,
+    pub original: Vec<u8>,
+    pub items: Vec<Parsed>,
+    pub selected: Vec<usize>,
 }
 
-pub fn parse_gitwire_local() -> Result<(String, Vec<Parsed>), Cause<ErrorType>> {
-    let (root, file) = local_file_path()?;
-    Ok((root, parse_dotgitwire_file(file)?))
+pub fn load(selection: &ConfigSelection) -> Result<Configuration, Cause<ErrorType>> {
+    let (root, file) = config_path(&selection.source)?;
+    let original = std::fs::read(&file)
+        .map_err(|e| cause!(DotGitWireFileOpenError, format!("Could not read {file}")).src(e))?;
+    let items: Vec<Parsed> = serde_json::from_slice(&original)
+        .map_err(|e| cause!(DotGitWireFileParseError, format!("Could not parse {file}")).src(e))?;
+    validate_entries(&items)?;
+    for name in &selection.names {
+        if !items.iter().any(|item| item.name.as_ref() == Some(name)) {
+            return Err(cause!(NoItemToOperateError, format!("No entry named '{name}'")));
+        }
+    }
+    let selected = items.iter().enumerate()
+        .filter(|(_, item)| selection.names.is_empty()
+            || item.name.as_ref().is_some_and(|name| selection.names.contains(name)))
+        .map(|(index, _)| index).collect();
+    Ok(Configuration { root, file, original, items, selected })
 }
 
-pub fn config_path(local: bool) -> Result<(String, String), Cause<ErrorType>> {
-    if local { local_file_path() } else { get_dotgitwire_file_path() }
+fn config_path(source: &ConfigSource) -> Result<(String, String), Cause<ErrorType>> {
+    match source {
+        ConfigSource::Repository => get_dotgitwire_file_path(),
+        ConfigSource::Local => local_file_path(),
+        ConfigSource::File(path) => {
+            let file = if path.is_absolute() { path.clone() } else {
+                std::env::current_dir().map_err(|_| cause!(CurrentDirRetrieveError))?.join(path)
+            };
+            let root = file.parent().unwrap_or(Path::new("/"));
+            let root = root.to_str().ok_or_else(|| cause!(CurrentDirConvertError))?.to_owned();
+            let file = file.into_os_string().into_string().map_err(|_| cause!(CurrentDirConvertError))?;
+            Ok((root, file))
+        }
+    }
 }
 
 fn local_file_path() -> Result<(String, String), Cause<ErrorType>> {
@@ -57,17 +84,6 @@ fn get_dotgitwire_file_path() -> Result<(String, String), Cause<ErrorType>> {
         return Err(cause!(DotGitWireFileOpenError, "There is no .gitwire file in this repository"));
     }
     Ok((root, file))
-}
-
-fn parse_dotgitwire_file(file: String) -> Result<Vec<Parsed>, Cause<ErrorType>> {
-    let f = File::open(file)
-        .or_else(|e| Err(cause!(DotGitWireFileOpenError, "no .gitwire file read permission").src(e)))?;
-    let reader = BufReader::new(f);
-    let parsed: Vec<Parsed> = serde_json::from_reader(reader)
-        .or_else(|e| Err(cause!(DotGitWireFileParseError, ".gitwire file format is wrong").src(e)))?;
-
-    validate_entries(&parsed)?;
-    Ok(parsed)
 }
 
 pub fn validate_entries(parsed: &[Parsed]) -> Result<(), Cause<ErrorType>> {

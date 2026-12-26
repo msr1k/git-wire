@@ -33,12 +33,6 @@ pub trait Operation {
     ) -> Result<bool, Cause<ErrorType>>;
 }
 
-fn filter_by_name(parsed: Vec<Parsed>, name: &str) -> Vec<Parsed> {
-    parsed.into_iter()
-        .filter(|p| matches!(&p.name, Some(n) if n == name))
-        .collect()
-}
-
 pub fn sequence(
     target: Target,
     operation: Arc<dyn Operation + Send + Sync>,
@@ -46,19 +40,10 @@ pub fn sequence(
 ) -> Result<bool, Cause<ErrorType>> {
 
     let (rootdir, parsed): (String, Vec<_>) = match target {
-        Target::Declared(Some(ref name)) => {
-            let (rootdir, parsed) = common::parse::parse_gitwire()?;
-            (rootdir, filter_by_name(parsed, name))
-        },
-        Target::Declared(None) => {
-            common::parse::parse_gitwire()?
-        },
-        Target::Local(Some(ref name)) => {
-            let (rootdir, parsed) = common::parse::parse_gitwire_local()?;
-            (rootdir, filter_by_name(parsed, name))
-        },
-        Target::Local(None) => {
-            common::parse::parse_gitwire_local()?
+        Target::Configured(selection) => {
+            let config = common::parse::load(&selection)?;
+            let parsed = config.selected.iter().map(|&index| config.items[index].clone()).collect();
+            (config.root, parsed)
         },
         Target::Direct(parsed) => {
             (

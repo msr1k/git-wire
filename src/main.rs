@@ -1,4 +1,5 @@
 use std::process::ExitCode;
+use std::path::PathBuf;
 use clap::{Parser, Subcommand, ValueEnum};
 
 mod sync;
@@ -31,17 +32,21 @@ struct Cli {
 
 #[derive(clap::Args)]
 struct ConfigOptions {
-    /// Narrow down the scope of commands targets by its name
+    /// Select targets by exact name (repeat to select multiple targets)
     #[arg(short, long)]
-    name: Option<String>,
+    name: Vec<String>,
 
     /// Narrow down the scope of commands targets by its name (same as `-n` and `--name`)
     #[arg(short, long)]
-    target: Option<String>,
+    target: Vec<String>,
 
     /// Use .gitwire_local in the current directory instead of .gitwire
     #[arg(short, long)]
     local: bool,
+
+    /// Read a config file; destination paths are relative to its parent directory
+    #[arg(short, long, conflicts_with = "local")]
+    file: Option<PathBuf>,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -100,25 +105,37 @@ enum Command {
     Update(ConfigOptions),
 }
 
-use common::{Target, Parsed};
+use common::{ConfigSelection, ConfigSource, Target, Parsed};
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
 
-    let (local, name) = match &cli.command {
+    let selection = match &cli.command {
         Command::Sync { config: options, .. } | Command::Check { config: options, .. } | Command::List(options)
         | Command::Validate(options) | Command::Lock(options) | Command::Update(options) => {
-            (cli.config.local || options.local,
-             options.target.clone().or(options.name.clone())
-                 .or(cli.config.target.clone()).or(cli.config.name.clone()))
+            let local = cli.config.local || options.local;
+            if cli.config.file.is_some() && options.file.is_some() {
+                argument_conflict("--file (-f) cannot be used both before and after the subcommand");
+            }
+            let file = options.file.as_ref().or(cli.config.file.as_ref());
+            if local && file.is_some() {
+                argument_conflict("--local (-l) cannot be used with --file (-f)");
+            }
+            ConfigSelection {
+                source: match file {
+                    Some(file) => ConfigSource::File(file.clone()),
+                    None if local => ConfigSource::Local,
+                    None => ConfigSource::Repository,
+                },
+                names: cli.config.name.iter().chain(&cli.config.target)
+                    .chain(&options.name).chain(&options.target).cloned().collect(),
+            }
         }
         Command::DirectSync { .. } | Command::DirectCheck { .. } => {
-            if cli.config.local || cli.config.name.is_some() || cli.config.target.is_some() {
-                use clap::CommandFactory;
-                Cli::command().error(clap::error::ErrorKind::ArgumentConflict,
-                    "--local (-l), --name (-n), and --target (-t) cannot be used with direct-sync or direct-check").exit();
+            if cli.config.local || !cli.config.name.is_empty() || !cli.config.target.is_empty() || cli.config.file.is_some() {
+                argument_conflict("--local (-l), --name (-n), --target (-t), and --file (-f) cannot be used with direct-sync or direct-check");
             }
-            (false, None)
+            ConfigSelection { source: ConfigSource::Repository, names: Vec::new() }
         }
     };
 
@@ -137,7 +154,7 @@ fn main() -> ExitCode {
         common::sequence::Mode::Parallel
     };
 
-    let target = || if local { Target::Local(name.clone()) } else { Target::Declared(name.clone()) };
+    let target = || Target::Configured(selection.clone());
 
     let preview_enabled = matches!(&cli.command,
         Command::Sync { dry_run: true, .. } | Command::DirectSync { dry_run: true, .. }
@@ -150,10 +167,10 @@ fn main() -> ExitCode {
             sync::sync(Target::Direct(Parsed { name: None, dsc: None, mtd, track: None, exclude: Vec::new(), url, rev, src, dst }), mode, dry_run, reports.clone()),
         Command::DirectCheck { url, rev, src, dst, mtd, diff } =>
             check::check(Target::Direct(Parsed { name: None, dsc: None, mtd, track: None, exclude: Vec::new(), url, rev, src, dst }), mode, diff, reports.clone()),
-        Command::List(_) => return management::list(local, name.as_deref(), json_mode),
-        Command::Validate(_) => return management::validate(local, name.as_deref(), json_mode),
-        Command::Lock(_) => return management::revise(local, name.as_deref(), false, json_mode),
-        Command::Update(_) => return management::revise(local, name.as_deref(), true, json_mode),
+        Command::List(_) => return management::list(&selection, json_mode),
+        Command::Validate(_) => return management::validate(&selection, json_mode),
+        Command::Lock(_) => return management::revise(&selection, false, json_mode),
+        Command::Update(_) => return management::revise(&selection, true, json_mode),
     };
 
     let mut reports = reports.lock().unwrap();
@@ -182,6 +199,11 @@ fn main() -> ExitCode {
             ExitCode::from(2)
         }
     }
+}
+
+fn argument_conflict(message: &str) -> ! {
+    use clap::CommandFactory;
+    Cli::command().error(clap::error::ErrorKind::ArgumentConflict, message).exit()
 }
 
 fn json_result(
@@ -253,8 +275,8 @@ fn configuration_options_work_before_and_after_each_config_command() {
                     _ => unreachable!(),
                 };
                 assert!(cli.config.local || options.local);
-                assert_eq!(options.target.as_ref().or(options.name.as_ref())
-                    .or(cli.config.target.as_ref()).or(cli.config.name.as_ref())
+                assert_eq!(options.target.first().or(options.name.first())
+                    .or(cli.config.target.first()).or(cli.config.name.first())
                     .map(String::as_str), Some("app"));
             }
         }

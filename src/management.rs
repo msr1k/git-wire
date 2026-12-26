@@ -1,35 +1,11 @@
 use std::process::{Command, ExitCode};
 
-use crate::common::{self, Parsed};
+use crate::common::{self, ConfigSelection};
 
-fn load(local: bool) -> Result<(String, Vec<Parsed>), String> {
-    let result = if local {
-        common::parse::parse_gitwire_local()
-    } else {
-        common::parse::parse_gitwire()
-    };
-    result.map_err(|e| e.to_string())
-}
-
-fn selected(items: &[Parsed], name: Option<&str>) -> Result<std::ops::Range<usize>, String> {
-    match name {
-        None => Ok(0..items.len()),
-        Some(name) => items
-            .iter()
-            .position(|item| item.name.as_deref() == Some(name))
-            .map(|index| index..index + 1)
-            .ok_or_else(|| format!("No entry named '{name}'")),
-    }
-}
-
-pub fn list(local: bool, name: Option<&str>, json: bool) -> ExitCode {
-    match load(local) {
-        Ok((_, items)) => {
-            let range = match selected(&items, name) {
-                Ok(range) => range,
-                Err(e) => return fail(e, json),
-            };
-            let items = &items[range];
+pub fn list(selection: &ConfigSelection, json: bool) -> ExitCode {
+    match common::parse::load(selection) {
+        Ok(config) => {
+            let items: Vec<_> = config.selected.iter().map(|&index| &config.items[index]).collect();
             if json {
                 println!("{}", serde_json::to_string_pretty(&items).unwrap());
             } else {
@@ -54,54 +30,38 @@ pub fn list(local: bool, name: Option<&str>, json: bool) -> ExitCode {
             }
             ExitCode::SUCCESS
         }
-        Err(e) => fail(e, json),
+        Err(e) => fail(e.to_string(), json),
     }
 }
 
-pub fn validate(local: bool, name: Option<&str>, json: bool) -> ExitCode {
-    match load(local) {
-        Ok((_, items)) => {
-            let range = match selected(&items, name) {
-                Ok(range) => range,
-                Err(e) => return fail(e, json),
-            };
-            let items = &items[range];
+pub fn validate(selection: &ConfigSelection, json: bool) -> ExitCode {
+    match common::parse::load(selection) {
+        Ok(config) => {
+            let count = config.selected.len();
             if json {
                 println!(
                     "{}",
-                    serde_json::json!({"status":"valid", "items":items.len()})
+                    serde_json::json!({"status":"valid", "items":count})
                 );
             } else {
-                println!("Valid configuration ({} entries)", items.len());
+                println!("Valid configuration ({} entries)", count);
             }
             ExitCode::SUCCESS
         }
-        Err(e) => fail(e, json),
+        Err(e) => fail(e.to_string(), json),
     }
 }
 
-pub fn revise(local: bool, name: Option<&str>, update: bool, json: bool) -> ExitCode {
-    let (_, file) = match common::parse::config_path(local) {
-        Ok(path) => path,
+pub fn revise(selection: &ConfigSelection, update: bool, json: bool) -> ExitCode {
+    let config = match common::parse::load(selection) {
+        Ok(config) => config,
         Err(e) => return fail(e.to_string(), json),
     };
-    let original = match std::fs::read(&file) {
-        Ok(bytes) => bytes,
-        Err(e) => return fail(format!("Could not read {file}: {e}"), json),
-    };
-    let items: Vec<Parsed> = match serde_json::from_slice(&original) {
-        Ok(items) => items,
-        Err(e) => return fail(format!("Could not parse {file}: {e}"), json),
-    };
-    if let Err(e) = common::parse::validate_entries(&items) {
-        return fail(e.to_string(), json);
-    }
-    let range = match selected(&items, name) {
-        Ok(range) => range,
-        Err(e) => return fail(e, json),
-    };
+    let file = config.file;
+    let original = config.original;
+    let items = config.items;
     let mut changes = Vec::new();
-    for index in range {
+    for index in config.selected {
         let item = &items[index];
         if is_hash(&item.rev) && (!update || item.track.is_none()) {
             continue;

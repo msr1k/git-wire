@@ -861,3 +861,124 @@ fn exclusions_do_not_follow_destination_symlinks() {
     assert!(!outside.path().join("new").exists());
     cli_json(dir.path(), &["check", "--local", "--diff"], 0);
 }
+
+#[test]
+fn repeated_selectors_accumulate_across_cli_levels_in_config_order() {
+    let dir = temp_dir::TempDir::new().unwrap();
+    let entries = [Some("one"), Some("two"), Some("one-extra"), None].map(|name| {
+        serde_json::json!({"name":name,"url":"unused","rev":"main","src":"src","dst":"dst"})
+    });
+    std::fs::write(dir.path().join(".gitwire_local"), serde_json::to_vec(&entries).unwrap()).unwrap();
+    let result = cli_json(dir.path(), &["-l", "-n", "two", "-n", "one", "list", "-t", "two", "--target", "one"], 0);
+    assert_eq!(result.as_array().unwrap().len(), 2);
+    assert_eq!(result[0]["name"], "one");
+    assert_eq!(result[1]["name"], "two");
+    assert_eq!(cli_json(dir.path(), &["validate", "-l", "-n", "one", "-t", "two"], 0)["items"], 2);
+    assert_eq!(cli_json(dir.path(), &["list", "-l"], 0).as_array().unwrap().len(), 4);
+}
+
+#[test]
+fn explicit_config_paths_use_their_parent_for_sync_and_check() {
+    let repo = upstream();
+    let dir = temp_dir::TempDir::new().unwrap();
+    let configs = dir.path().join("configs");
+    std::fs::create_dir(&configs).unwrap();
+    let entries = ["one", "two", "other"].map(|name| serde_json::json!({
+        "name":name,"url":repo.path(),"rev":"main","src":"src/file","dst":name
+    }));
+    let file = configs.join("custom.json");
+    std::fs::write(&file, serde_json::to_vec(&entries).unwrap()).unwrap();
+    cli_json(dir.path(), &["-f", "configs/custom.json", "-n", "two", "sync", "-t", "one", "-n", "one"], 0);
+    for name in ["one", "two"] {
+        assert_eq!(std::fs::read_to_string(configs.join(name)).unwrap(), "first");
+        assert!(!dir.path().join(name).exists());
+    }
+    assert!(!configs.join("other").exists());
+    cli_json(dir.path(), &["check", "--file", file.to_str().unwrap(), "-n", "one", "-t", "two"], 0);
+    assert_eq!(cli_json(dir.path(), &["list", "-f", file.to_str().unwrap()], 0).as_array().unwrap().len(), 3);
+    assert_eq!(cli_json(dir.path(), &["-f", "configs/custom.json", "validate"], 0)["items"], 3);
+}
+
+#[test]
+fn unknown_selector_prevents_all_operations_and_writes() {
+    let repo = upstream();
+    let dir = temp_dir::TempDir::new().unwrap();
+    local_config(dir.path(), repo.path(), "main");
+    let file = dir.path().join(".gitwire_local");
+    let before = tree_contents(dir.path());
+    for command in ["sync", "check", "list", "validate", "lock", "update"] {
+        let output = std::process::Command::new(BIN).current_dir(dir.path())
+            .env("PATH", dir.path())
+            .args(["-n", "sample", command, "-f", file.to_str().unwrap(), "-t", "missing", "--format", "json"])
+            .output().unwrap();
+        assert_eq!(output.status.code(), Some(2), "{output:?}");
+        let result: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert!(result["message"].as_str().unwrap().contains("missing"));
+        assert_eq!(tree_contents(dir.path()), before, "{command}");
+    }
+}
+
+#[test]
+fn explicit_config_revision_changes_preserve_unselected_entries_and_other_files() {
+    let repo = upstream();
+    let dir = temp_dir::TempDir::new().unwrap();
+    let file = dir.path().join("custom.json");
+    let other = serde_json::json!({"name":"other","url":"unavailable","rev":"missing","src":"src","dst":"other","extra":[1,2]});
+    let mut entries = vec![other.clone()];
+    for name in ["one", "two"] {
+        entries.push(serde_json::json!({"name":name,"url":repo.path(),"rev":"main","src":"src","dst":name,"extra":{"keep":true}}));
+    }
+    std::fs::write(&file, serde_json::to_vec(&entries).unwrap()).unwrap();
+    for default in [".gitwire", ".gitwire_local"] {
+        std::fs::write(dir.path().join(default), "untouched").unwrap();
+    }
+    for command in ["lock", "update"] {
+        let result = cli_json(dir.path(), &["--file", file.to_str().unwrap(), "-t", "two", command, "--name", "one", "-n", "two"], 0);
+        assert_eq!(result["changed"], 2);
+        let updated: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        assert_eq!(updated[0], other);
+        for index in [1, 2] {
+            assert_eq!(updated[index]["rev"], run_git(repo.path(), &["rev-parse", "HEAD"]));
+            assert_eq!(updated[index]["track"], "main");
+            assert_eq!(updated[index]["extra"], entries[index]["extra"]);
+        }
+        for default in [".gitwire", ".gitwire_local"] {
+            assert_eq!(std::fs::read_to_string(dir.path().join(default)).unwrap(), "untouched");
+        }
+        run_git(repo.path(), &["commit", "--allow-empty", "-m", "advance"]);
+    }
+}
+
+#[test]
+fn config_sources_conflict_and_direct_commands_reject_file_options() {
+    for command in ["sync", "check", "list", "validate", "lock", "update"] {
+        for args in [
+            vec!["--local", command, "-f", "unused"],
+            vec!["--file", "unused", command, "-l"],
+            vec![command, "-l", "-f", "unused"],
+            vec!["-l", "-f", "unused", command],
+            vec!["-f", "unused", command, "--file", "unused"],
+        ] {
+            let output = std::process::Command::new(BIN).args(&args).output().unwrap();
+            assert_eq!(output.status.code(), Some(2), "{args:?}");
+            assert!(output.stdout.is_empty());
+            assert!(String::from_utf8_lossy(&output.stderr).contains("cannot be used"), "{output:?}");
+        }
+        let output = std::process::Command::new(BIN).args([command, "--help"]).output().unwrap();
+        assert!(String::from_utf8_lossy(&output.stdout).contains("--file"));
+    }
+    for command in ["direct-sync", "direct-check"] {
+        for flag in ["--file", "-f"] {
+            for args in [vec![flag, "unused", command], vec![command, flag, "unused"]] {
+                let output = std::process::Command::new(BIN).args(&args)
+                    .args(["--url", "unused", "--rev", "main", "--src", "src", "--dst", "dst"])
+                    .output().unwrap();
+                assert_eq!(output.status.code(), Some(2));
+                assert!(output.stdout.is_empty());
+                assert!(String::from_utf8_lossy(&output.stderr).contains(flag));
+            }
+        }
+        let output = std::process::Command::new(BIN).args([command, "--help"]).output().unwrap();
+        assert!(!String::from_utf8_lossy(&output.stdout).contains("--file"));
+    }
+}

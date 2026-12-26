@@ -23,7 +23,8 @@ fn parse_fixture(contents: &str) -> Result<Vec<Parsed>, Cause<ErrorType>> {
     let dir = TempDir::new().unwrap();
     let file = dir.path().join(".gitwire_local");
     std::fs::write(&file, contents).unwrap();
-    parse_dotgitwire_file(file.to_str().unwrap().to_owned())
+    load(&ConfigSelection { source: ConfigSource::File(file), names: Vec::new() })
+        .map(|config| config.items)
 }
 
 #[test]
