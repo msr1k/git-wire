@@ -362,6 +362,20 @@ https://github.com/msr1k/git-wire/blob/main/.gitwire
 
 ## Changelog
 
+- v1.10.0 (unreleased)
+
+    - Added single-file sources and destinations to all checkout methods,
+      with `--mtd` support on `direct-sync` and `direct-check`.
+    - Added `sync --dry-run` to preview file operations and `check --diff`
+      to show unified content differences, including JSON previews for scripts.
+    - Added per-entry `exclude` glob patterns to preserve matching local paths
+      during sync and ignore them during check and diff.
+    - Added repeated `--name` / `--target` selection and `--file` for reading
+      a configuration outside the default `.gitwire` or `.gitwire_local`.
+      Destinations for `--file` are relative to that file's parent directory.
+    - Improved handling of single files, symlinks, missing paths, and
+      overlapping destinations in sync, check, and previews.
+
 - v1.9.0 (2026/12/20)
 
     - Added `list`, `validate`, `lock`, and `update` commands for inspecting,
