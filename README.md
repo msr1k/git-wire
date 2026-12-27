@@ -225,11 +225,13 @@ tag, it pins the current commit and saves that ref in `track`. Later updates
 resolve `track` again. Entries containing only a commit hash stay pinned.
 
 Use `--name NAME` (or `-n`, `--target`, `-t`) on any of these four commands
-to select one entry by exact name. Without a name, all entries are selected.
+to select entries by exact name. Repeat or mix these flags to select multiple
+entries. Without a name, all entries are selected, including unnamed entries.
 The configuration must still be valid as a whole, including unique names.
-A named `validate` confirms that the selected entry exists and reports one
-entry. An unknown name gives exit code 2. Named `lock` and `update` resolve
-and change only the selected entry.
+`validate` confirms that every selected name exists and reports the selected
+entry count. An unknown name gives exit code 2 before any fetch or write.
+`lock` and `update` resolve and change only the selected entries in the chosen
+config file, preserving other fields and unselected entries.
 
     $ git wire list
     $ git wire validate
@@ -266,8 +268,16 @@ or `direct-check` is an argument error (exit code 2).
 
 ### name
 
-`-n <name>` or `--name <name>` selects one entry by exact name.
-Without this option, all entries are selected.
+`-n <name>` or `--name <name>` selects an entry by exact name. Repeat it or
+mix it with `-t` / `--target` to select multiple entries. Names supplied before
+and after the subcommand combine. Selected entries retain configuration order
+and each entry is selected once, even if its name is repeated. Names are literal;
+wildcards are not supported.
+
+Without selectors, all entries are selected, including unnamed entries. Any
+unknown name fails with exit code 2 before fetching or writing anything.
+
+    $ git wire -n common sync -t utilities -n common
 
 ### target
 
@@ -280,6 +290,21 @@ working directory instead of reading `.gitwire` from the repository root.
 
 This is useful when you want to maintain a local override of the wire
 configuration without committing it to the repository.
+
+### file
+
+`-f <path>` or `--file <path>` reads the specified JSON configuration file.
+Relative file paths resolve from the current working directory; absolute paths
+are also accepted. This works outside a Git repository. Destination paths resolve
+relative to the config file's parent directory, including leading `/` paths.
+The default `.gitwire` repository root and `--local` current-directory bases
+remain unchanged.
+
+`--file` and `--local` cannot be combined, even across the subcommand. Specify
+`--file` only once, either before or after the subcommand.
+
+    $ git wire sync --file configs/vendor.json -n common -t utilities
+    $ git wire -f /path/to/vendor.json lock -n common
 
 Execution and output options
 ----------------------------
