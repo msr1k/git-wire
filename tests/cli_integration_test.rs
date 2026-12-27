@@ -919,6 +919,23 @@ fn unknown_selector_prevents_all_operations_and_writes() {
 }
 
 #[test]
+fn explicit_config_file_read_errors_are_structured_and_do_not_write() {
+    let dir = temp_dir::TempDir::new().unwrap();
+    let directory = dir.path().join("config-directory");
+    std::fs::create_dir(&directory).unwrap();
+    let missing = dir.path().join("missing.json");
+    let before = tree_contents(dir.path());
+
+    for path in [&missing, &directory] {
+        for command in ["sync", "check", "list", "validate", "lock", "update"] {
+            let result = cli_json(dir.path(), &[command, "--file", path.to_str().unwrap()], 2);
+            assert!(result["message"].as_str().unwrap().contains("Could not read"), "{command}: {result}");
+            assert_eq!(tree_contents(dir.path()), before, "{command}");
+        }
+    }
+}
+
+#[test]
 fn explicit_config_revision_changes_preserve_unselected_entries_and_other_files() {
     let repo = upstream();
     let dir = temp_dir::TempDir::new().unwrap();
