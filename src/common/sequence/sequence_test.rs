@@ -32,6 +32,7 @@ fn sequence_target_direct_bypasses_file_parsing_and_always_has_one_item() {
         dsc: None,
         mtd: None,
         track: None,
+        exclude: Vec::new(),
         url: "not-a-url".to_string(),
         rev: "main".to_string(),
         src: "src".to_string(),

@@ -1,7 +1,6 @@
 use std::path::{Component, Path, PathBuf};
 
 use serde::{Serialize, Deserialize};
-use folder_compare::Error;
 
 #[derive(Debug)]
 pub enum ErrorType {
@@ -22,16 +21,15 @@ pub enum ErrorType {
     GitFetchCommandExitStatusError,
     MoveFromTempToDestError,
     NoItemToOperateError,
-    #[allow(dead_code)]
-    CheckDifferenceExecutionError(Error),
-    CheckDifferenceStringReplaceError,
+    PreviewError,
     GitLsRemoteCommandError,
     GitLsRemoteCommandExitStatusError,
     GitLsRemoteCommandStdoutDecodeError,
     GitLsRemoteCommandStdoutRegexError,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone, clap::ValueEnum)]
+#[value(rename_all = "snake_case")]
 pub enum Method {
     #[serde(rename = "shallow")]
     Shallow,
@@ -55,11 +53,25 @@ pub struct Parsed {
     pub mtd: Option<Method>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub track: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub exclude: Vec<String>,
+}
+
+#[derive(Clone)]
+pub enum ConfigSource {
+    Repository,
+    Local,
+    File(PathBuf),
+}
+
+#[derive(Clone)]
+pub struct ConfigSelection {
+    pub source: ConfigSource,
+    pub names: Vec<String>,
 }
 
 pub enum Target {
-    Declared(Option<String>),
-    Local(Option<String>),
+    Configured(ConfigSelection),
     Direct(Parsed),
 }
 
@@ -79,6 +91,9 @@ pub mod parse;
 pub mod fetch;
 pub mod sequence;
 pub mod output;
+pub mod preview;
+pub mod exclude;
+pub mod tree;
 
 #[cfg(test)]
 mod tests {

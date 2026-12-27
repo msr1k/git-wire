@@ -23,7 +23,8 @@ fn parse_fixture(contents: &str) -> Result<Vec<Parsed>, Cause<ErrorType>> {
     let dir = TempDir::new().unwrap();
     let file = dir.path().join(".gitwire_local");
     std::fs::write(&file, contents).unwrap();
-    parse_dotgitwire_file(file.to_str().unwrap().to_owned())
+    load(&ConfigSelection { source: ConfigSource::File(file), names: Vec::new() })
+        .map(|config| config.items)
 }
 
 #[test]
@@ -73,6 +74,7 @@ fn check_parsed_item_soundness_allows_rooted_subpaths_and_rejects_bare_or_empty(
         dst: dst.to_string(),
         mtd: None,
         track: None,
+        exclude: Vec::new(),
     };
 
     assert!(check_parsed_item_soundness(&make(
