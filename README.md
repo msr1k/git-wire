@@ -362,7 +362,7 @@ https://github.com/msr1k/git-wire/blob/main/.gitwire
 
 ## Changelog
 
-- v1.10.0 (unreleased)
+- v1.10.0 (2026/12/27)
 
     - Added single-file sources and destinations to all checkout methods,
       with `--mtd` support on `direct-sync` and `direct-check`.
