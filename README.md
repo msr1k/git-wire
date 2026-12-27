@@ -373,8 +373,9 @@ https://github.com/msr1k/git-wire/blob/main/.gitwire
     - Added repeated `--name` / `--target` selection and `--file` for reading
       a configuration outside the default `.gitwire` or `.gitwire_local`.
       Destinations for `--file` are relative to that file's parent directory.
-    - Improved handling of single files, symlinks, missing paths, and
-      overlapping destinations in sync, check, and previews.
+    - Improved handling of single files, symlinks, and missing paths in sync,
+      check, and previews. `sync --dry-run` rejects selected entries with
+      duplicate or nested destination paths before fetching.
 
 - v1.9.0 (2026/12/20)
 
