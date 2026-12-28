@@ -25,7 +25,6 @@ pub enum ErrorType {
     GitLsRemoteCommandError,
     GitLsRemoteCommandExitStatusError,
     GitLsRemoteCommandStdoutDecodeError,
-    GitLsRemoteCommandStdoutRegexError,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, clap::ValueEnum)]
