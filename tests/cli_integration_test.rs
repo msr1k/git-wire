@@ -176,6 +176,43 @@ fn cli_json(dir: &std::path::Path, args: &[&str], code: i32) -> serde_json::Valu
 }
 
 #[test]
+fn fetch_rejects_a_branch_suffix_without_writing_the_destination() {
+    let repo = upstream();
+    run_git(repo.path(), &["branch", "topic/release"]);
+    let dir = temp_dir::TempDir::new().unwrap();
+    local_config(dir.path(), repo.path(), "release");
+
+    cli_json(dir.path(), &["sync", "--local"], 2);
+    assert!(!dir.path().join("vendor").exists());
+}
+
+#[test]
+fn fetch_matches_tag_names_literally() {
+    let repo = upstream();
+    run_git(repo.path(), &["tag", "-a", "v1.0(legacy", "-m", "release"]);
+    let dir = temp_dir::TempDir::new().unwrap();
+    local_config(dir.path(), repo.path(), "v1.0(legacy");
+
+    cli_json(dir.path(), &["sync", "--local"], 0);
+    assert_eq!(std::fs::read(dir.path().join("vendor/src/file")).unwrap(), b"first");
+}
+
+#[test]
+fn fetch_prefers_the_same_named_branch_as_lock() {
+    let repo = upstream();
+    run_git(repo.path(), &["tag", "main"]);
+    std::fs::write(repo.path().join("src/file"), "second").unwrap();
+    run_git(repo.path(), &["commit", "-am", "advance the branch"]);
+    let dir = temp_dir::TempDir::new().unwrap();
+    local_config(dir.path(), repo.path(), "main");
+
+    cli_json(dir.path(), &["sync", "--local"], 0);
+    cli_json(dir.path(), &["lock", "--local"], 0);
+    cli_json(dir.path(), &["check", "--local"], 0);
+    assert_eq!(std::fs::read(dir.path().join("vendor/src/file")).unwrap(), b"second");
+}
+
+#[test]
 fn annotated_tag_pins_its_commit_even_when_update_is_run_first() {
     let repo = upstream();
     run_git(repo.path(), &["tag", "-a", "v1", "-m", "release"]);

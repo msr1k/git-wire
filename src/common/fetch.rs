@@ -5,7 +5,6 @@ use std::path::Path;
 use cause::Cause;
 use cause::cause;
 use temp_dir::TempDir;
-use regex::Regex;
 
 
 use super::ErrorType;
@@ -197,38 +196,26 @@ fn identify_commit_hash(path: &Path, parsed: &Parsed) -> Result<Option<String>, 
 
     let stdout = String::from_utf8(out.stdout)
         .or_else(|e| Err(cause!(GitLsRemoteCommandStdoutDecodeError).src(e)))?;
-    let lines = stdout.lines();
+    Ok(remote_ref_hash(&stdout, &parsed.rev).map(str::to_owned))
+}
 
-    let re_in_line = Regex::new(&format!("^((?:[0-9a-fA-F]){{40}})\\s+(.*{})(\\^\\{{\\}})?$", parsed.rev))
-        .or_else(|e| Err(cause!(GitLsRemoteCommandStdoutRegexError).src(e)))?;
+// Checkout and pinning must agree. For an annotated tag, prefer the
+// peeled ref so both operations use the commit ID.
+pub(crate) fn remote_ref_hash<'a>(refs: &'a str, rev: &str) -> Option<&'a str> {
+    let lookup = |wanted: &str| {
+        refs.lines()
+            .filter_map(|line| line.split_once('\t'))
+            .find_map(|(hash, name)| (name == wanted).then_some(hash))
+    };
+    let tag_hash = |tag: &str| lookup(&format!("{tag}^{{}}")).or_else(|| lookup(tag));
 
-    let matched = lines.filter_map(|l| {
-        let cap = re_in_line.captures(l)?;
-        let hash = cap.get(1)?.as_str().to_owned();
-        let name = cap.get(2)?.as_str().to_owned();
-
-        // Check whether the name is same as `parsed.rev` without doubt,
-        // since current regex match method might have some ambiguity.
-        // (e.g. if `.` included in 'parsed.rev')
-        if !name.contains(&parsed.rev) {
-            return None;
-        }
-
-        // - A shorter name is supposed that it's more likey exactry matched.
-        // - Havinig '^{}' at the end should be selected if the name is same as another.
-        let wrongness = (name.len() * 100) + if cap.get(3).is_some() { 0 } else { 1 };
-
-        Some((hash, name, wrongness))
-    });
-    let identified = matched.min_by(|l, r| l.2.cmp(&r.2));
-
-    if let Some((rev, _, _)) = identified {
-        Ok(Some(rev))
-    } else {
-        // There is no items among refs/heads and refs/tags.
-        // `parsed.rev` must be a commit hash value or at least part of that.
-        Ok(None)
+    if rev.starts_with("refs/heads/") {
+        return lookup(rev);
     }
+    if rev.starts_with("refs/tags/") {
+        return tag_hash(rev);
+    }
+    lookup(&format!("refs/heads/{rev}")).or_else(|| tag_hash(&format!("refs/tags/{rev}")))
 }
 
 #[cfg(test)]
@@ -237,6 +224,14 @@ mod tests {
     use std::env;
     use std::fs;
 
+    #[test]
+    fn qualified_refs_disambiguate_branches_and_annotated_tags() {
+        let refs = "object\trefs/tags/v1\ncommit\trefs/tags/v1^{}\nbranch\trefs/heads/v1\n";
+        assert_eq!(remote_ref_hash(refs, "v1"), Some("branch"));
+        assert_eq!(remote_ref_hash(refs, "refs/heads/v1"), Some("branch"));
+        assert_eq!(remote_ref_hash(refs, "refs/tags/v1"), Some("commit"));
+        assert_eq!(remote_ref_hash(refs, "refs/tags/v"), None);
+    }
 
     fn run_git(dir: &Path, args: &[&str]) {
         let out = Command::new("git")

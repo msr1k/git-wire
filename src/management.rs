@@ -125,17 +125,8 @@ fn remote_hash(url: &str, rev: &str) -> Result<Option<String>, String> {
         ));
     }
     let refs = String::from_utf8_lossy(&out.stdout);
-    let branch = format!("refs/heads/{rev}");
-    let tag = format!("refs/tags/{rev}");
-    let peeled_tag = format!("{tag}^{{}}");
-    for wanted in [&branch, &peeled_tag, &tag] {
-        if let Some((hash, _)) = refs
-            .lines()
-            .filter_map(|line| line.split_once('\t'))
-            .find(|(_, name)| *name == *wanted)
-        {
-            return Ok(Some(hash.to_owned()));
-        }
+    if let Some(hash) = common::fetch::remote_ref_hash(&refs, rev) {
+        return Ok(Some(hash.to_owned()));
     }
     if is_hash(rev) {
         Ok(Some(rev.to_owned()))
